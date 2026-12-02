@@ -65,12 +65,43 @@ def load_rows(path):
 
 
 def load_many(paths):
-    """读多个成绩文件并合并；同名考试以「后出现」的为准（后面的文件更新）"""
+    """读多个成绩文件并合并。
+
+    规则：
+    - 同一场考试可能分成多个文件（一个班一个文件）→ 学号不重复，正常合并；
+    - 但如果「考试名相同 + 同一学生」出现在两个文件里，说明这是两场同名考试
+      （典型：两次都叫「周考」），绝不能静默合并——按文件名区分，并提示用户改名。
+    """
+    per_file = [(p, load_rows(p)) for p in paths]
+
+    seen, clash = {}, set()
+    for p, rows in per_file:
+        for r in rows:
+            exam = (r.get("考试") or "").strip()
+            if not exam:
+                continue
+            who = (r.get("学号") or "").strip() or (r.get("姓名") or "").strip()
+            k = (exam, who)
+            if k in seen and seen[k] != p:
+                clash.add(exam)
+            seen[k] = p
+
+    if clash and os.environ.get("DSH_NOWARN") != "1":
+        print("⚠️  这些考试名在多个文件里重复，且是同一批学生："
+              + "、".join(sorted(clash)))
+        print("    已按文件名区分（如「周考（10.18周考）」）。")
+        print("    更省事的做法：把表内「考试」列写成带日期的名字，比如「10.18 周考」。")
+
     merged, order = {}, []
-    for p in paths:
-        for row in load_rows(p):
-            exam = (row.get("考试") or "").strip() or "未命名考试"
-            key = (exam, (row.get("学号") or "").strip(), (row.get("姓名") or "").strip())
+    for p, rows in per_file:
+        stem = os.path.splitext(os.path.basename(p))[0]
+        for row in rows:
+            exam = (row.get("考试") or "").strip() or stem
+            if exam in clash:
+                row = dict(row)
+                tag = stem.replace(exam, "").strip(" -_·（）()") or stem   # 「10.18周考」→「10.18」
+                row["考试"] = f"{exam}（{tag}）"
+            key = (row["考试"], (row.get("学号") or "").strip(), (row.get("姓名") or "").strip())
             if key not in merged:
                 order.append(key)
             merged[key] = row

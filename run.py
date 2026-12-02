@@ -150,7 +150,9 @@ def _boot_data():
 
 
 # 优先用「原始数据」整个目录（支持多个 Excel 自动合并）
-SRC = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith("--") else None
+# 位置参数可以写在任意位置（--quiet 前面或后面都行），与 core_run.py 行为一致
+_cli = [a for a in sys.argv[1:] if not a.startswith("--")]
+SRC = _cli[0] if _cli else None
 if SRC is None:
     SRC = "原始数据" if (os.path.isdir("原始数据") and os.listdir("原始数据")) else "data/fake_scores.csv"
 
@@ -282,7 +284,7 @@ def _ui(icon_char, title_text, body, buttons=("好",)):
 
 
 def _ask_only():
-    """启动勾选框，返回选中的代号列表；点「取消」返回 None"""
+    """启动勾选框，返回 (选中的代号列表, 数据文件夹或 None)；点「取消」返回 (None, None)"""
     import tkinter as tk
 
     root = tk.Tk()
@@ -311,6 +313,40 @@ def _ask_only():
 
     tk.Label(wrap, text="成绩单放进「原始数据」文件夹，没有就先用 data 里的示例数据。",
              font=("Microsoft YaHei UI", 8), bg="#ffffff", fg="#9aa1a9").pack(anchor="w", pady=(14, 0))
+
+    # ---- 数据文件夹：不选就用「原始数据」，选了就只读那一个文件夹 ----
+    src_box = tk.Frame(wrap, bg="#ffffff")
+    src_box.pack(fill="x", pady=(10, 0))
+    tk.Label(src_box, text="这次读哪个文件夹：", font=("Microsoft YaHei UI", 9),
+             bg="#ffffff", fg="#3b3f45").pack(side="left")
+    src_v = {"v": None}
+
+    def _src_text():
+        if src_v["v"]:
+            return os.path.basename(src_v["v"]) or src_v["v"]
+        if os.path.isdir(os.path.join(_HERE, "原始数据")) and os.listdir(os.path.join(_HERE, "原始数据")):
+            return "原始数据（默认）"
+        return "示例数据 data\\fake_scores.csv"
+
+    src_btn = tk.Label(src_box, text="", font=("Microsoft YaHei UI", 9, "bold"),
+                       bg="#ffffff", fg="#1a7f64", cursor="hand2")
+    src_btn.pack(side="left")
+
+    def _src_text_refresh():
+        src_btn.config(text=_src_text())
+
+    def pick_src():
+        from tkinter import filedialog
+        d = filedialog.askdirectory(title="选择这次要读的成绩文件夹", initialdir=_HERE)
+        if d:
+            src_v["v"] = d
+            _src_text_refresh()
+
+    src_btn.bind("<Button-1>", lambda _e: pick_src())
+    tk.Button(src_box, text="选择…", width=7, font=("Microsoft YaHei UI", 9),
+              bg="#f1f3f5", fg="#3b3f45", activebackground="#e5e8eb",
+              relief="flat", cursor="hand2", command=pick_src).pack(side="left", padx=(8, 0))
+    _src_text_refresh()
 
     bar = tk.Frame(wrap, bg="#ffffff")
     bar.pack(fill="x", pady=(14, 0))
@@ -346,7 +382,7 @@ def _ask_only():
     root.attributes("-topmost", True)
     root.lift()
     root.mainloop()
-    return out["v"]
+    return out["v"], src_v["v"]
 
 
 def _read_analysis():
@@ -443,6 +479,7 @@ def _step(script, args, env):
 
 
 def main():
+    global SRC
     print(f"班级小助手 v{VERSION}  |  文件名={os.path.basename(sys.executable) if FROZEN else 'run.py'}"
           f"  |  开始 {time.strftime('%Y-%m-%d %H:%M:%S')}")
 
@@ -471,23 +508,32 @@ def main():
 
     # 勾选框：只有在 exe、非 --quiet、且命令行没显式给 --only 时才弹，
     # 保证命令行参数和 GUI 不互相干扰；GUI 的选择等价于 --only=...
+    picked_src = None
     if only is None:
         if FROZEN and not QUIET:
             try:
-                picked = _ask_only()
+                picked, picked_src = _ask_only()
             except Exception as ex:
                 print(f"[提示] 勾选框打不开（{ex}），按全选出图")
-                picked = list(ONLY_KEYS)
+                picked, picked_src = list(ONLY_KEYS), None
             if picked is None:
                 print("用户点了取消，什么都没做。")
                 return 0
             only = picked
         else:
             only = list(ONLY_KEYS)
+    # 老师在勾选框里选了文件夹，就以它为准（覆盖默认的「原始数据」）
+    if picked_src:
+        SRC = picked_src
     print(f"参数：--only={','.join(only)}" + (f" {' '.join(extra)}" if extra else ""))
 
     _boot_data()
     print(f"数据：{os.path.abspath(SRC)}")
+    # 读的是几个文件/几场，先打出来——老师一眼能看出「读到的是不是我想测的那批」
+    if os.path.isdir(SRC):
+        _fs = [f for f in os.listdir(SRC) if f.lower().endswith((".xlsx", ".xlsm", ".csv"))
+               and not f.startswith("~$")]
+        print(f"读取数据源：{SRC}（{len(_fs)} 个文件）")
     if not os.path.exists(SRC):
         detail = (f"找不到数据文件：{os.path.abspath(SRC)}\n"
                   f"请把成绩单（.xlsx / .csv）放进「原始数据」文件夹，\n"

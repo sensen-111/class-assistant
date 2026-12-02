@@ -255,7 +255,8 @@ result = {
         "口径": "总分=各科相加；缺考不计入总分并单独列出；名次并列取同名次",
         "生成": __import__("datetime").date.today().isoformat(),
     },
-    "对比区间": f"{first} → {last}",
+    # 只有一场时别写成「A → A」，封面看着像笔误
+    "对比区间": first if first == last else f"{first} → {last}",
     "exam_stats": exam_stats,
     "dist": dist,
     "students": students,

@@ -199,7 +199,8 @@ def heading(text):
     shd = OxmlElement("w:shd")
     shd.set(qn("w:fill"), NAVY)
     pPr0.append(shd)
-    p.paragraph_format.left_indent = Cm(0.25)
+    p.paragraph_format.left_indent = Cm(0)          # 和表格/正文左对齐，别再往外顶
+    p.paragraph_format.keep_with_next = True         # 标题不要孤零零留在页底
     for t in (f"{num} ", text):
         r = p.add_run(t)
         r.bold = True
@@ -257,6 +258,19 @@ def _cell_pad(cell, top=60, bottom=60):
     tcPr.insert_element_before(mar, "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
 
 
+def _keep_together(t):
+    """整张表尽量不跨页：行内允许断字但禁止拆行，非末行与下一行同页。"""
+    rows = t.rows
+    for i, row in enumerate(rows):
+        trPr = row._tr.get_or_add_trPr()
+        if trPr.find(qn("w:cantSplit")) is None:
+            trPr.append(OxmlElement("w:cantSplit"))
+        if i < len(rows) - 1:
+            for cell in row.cells:
+                for p in cell.paragraphs:
+                    p.paragraph_format.keep_with_next = True
+
+
 def table(headers, rows, widths=None, font_size=9):
     t = doc.add_table(rows=1, cols=len(headers))
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
@@ -290,6 +304,7 @@ def table(headers, rows, widths=None, font_size=9):
         for row in t.rows:
             for i, w in enumerate(widths):
                 row.cells[i].width = Cm(w)
+    _keep_together(t)      # 整表尽量不跨页
     return t
 
 
@@ -504,6 +519,7 @@ def cards(items, cols=4):
             shade(c, NAVY)
             pp.paragraph_format.space_before = Pt(7 if r_i == 0 else 0)
             pp.paragraph_format.space_after = Pt(0 if r_i == 0 else 7)
+    _keep_together(t)      # 标签行和数字行不能被分页拆开
     return t
 
 
@@ -728,12 +744,16 @@ if not CLASSONLY:
     else:
         subhead("总分排名与升降（完整各科分数见名册，此处只列名次）")
         rows = []
+        single = len(meta.get("考试") or []) < 2      # 单场没有「较首次」可言
         for st in A["students"]:
             ch = st["变化"]
             tag = f"↑{ch}" if ch > 0 else (f"↓{-ch}" if ch < 0 else "—")
-            rows.append([st["名次"], st["姓名"], st["总分"], tag])
-        table(["名次", "姓名", "总分", "较首次"], rows,
-              widths=[2.4, 5.0, 3.6, 3.2], font_size=9)
+            rows.append([st["名次"], st["姓名"], st["总分"]] + ([] if single else [tag]))
+        if single:
+            table(["名次", "姓名", "总分"], rows, widths=[2.4, 6.4, 4.4], font_size=9)
+        else:
+            table(["名次", "姓名", "总分", "较首次"], rows,
+                  widths=[2.4, 5.0, 3.6, 3.2], font_size=9)
 
         subhead("偏科提醒")
         if A["weak"]:

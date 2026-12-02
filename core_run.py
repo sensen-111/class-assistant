@@ -38,7 +38,8 @@ if any(a == "--list" for a in sys.argv[1:]):
     print("数据库里已有的考试：")
     for e in _db.exam_trend():
         print(f"   - {e['考试']}（{e['人数']} 人，总分平均 {e['总分平均']}）")
-    print("\n用法：python run.py --exams=期中,第二次月考   ← 只对比这两场")
+    print("\n用法：python core_run.py --exams=期中,第二次月考   ← 只对比这两场")
+    print("      （老师和双击用的入口是 run.py，参数完全一样）")
     sys.exit(0)
 
 COMPARE = any(a == "--compare" for a in sys.argv[1:])
@@ -52,7 +53,17 @@ def want(*keys):
     """没给 --only 就全出；给了就只出勾选的"""
     return ONLY is None or bool(ONLY & set(keys))
 if not os.path.exists(SRC):
-    sys.exit(f"找不到数据文件：{os.path.abspath(SRC)}\n用法：python run.py <成绩单.csv>")
+    sys.exit(f"找不到数据文件：{os.path.abspath(SRC)}\n用法：python core_run.py <成绩单.xlsx 或 文件夹>")
+# 把「读的是哪个数据」打出来，避免双击时误以为在测单场
+try:
+    if os.path.isdir(SRC):
+        _n = len([f for f in os.listdir(SRC) if f.lower().endswith((".xlsx", ".xlsm", ".csv"))])
+        print(f"读取数据源：{SRC}（{_n} 个文件）")
+    else:
+        print(f"读取数据源：{SRC}")
+except Exception:
+    pass
+
 STEPS = [
     ("入库 SQLite", [sys.executable, "db.py", "import", SRC]),
     ("计算 analysis.json", [sys.executable, "compute.py", SRC, "输出/analysis.json"] + EXTRA),
@@ -80,6 +91,9 @@ for i, (name, cmd) in enumerate(STEPS, 1):
         print(f"⏭  跳过 {name}")
         continue
     env = dict(os.environ)
+    env.setdefault("PYTHONIOENCODING", "utf-8")   # 子进程统一输出 UTF-8，否则 GBK 中文解码会炸
+    if "入库" in name:
+        env["DSH_NOWARN"] = "1"     # 同一警告只在计算那步打一次
     if "学生版" in name:
         env["AUDIENCE"] = "class"
     if COMPARE:
@@ -91,8 +105,12 @@ for i, (name, cmd) in enumerate(STEPS, 1):
     ok = "✅" if r.returncode == 0 else "❌"
     done += 1
     print(f"{ok} {done} {name}  {time.time()-t:.2f}s")
+    # 子进程里打的警告（如同名考试、缺表头提示）要透出来，别被吞掉
+    for line in (r.stdout or "").splitlines():
+        if line.startswith("⚠️") or line.strip().startswith("建议") or line.strip().startswith("更省事"):
+            print("   " + line.strip())
     if r.returncode != 0:
-        print(r.stdout[-800:], r.stderr[-800:])
+        print((r.stdout or "")[-800:], (r.stderr or "")[-800:])
         sys.exit(1)
 state.bump()          # 全流程成功才计数
 print(f"\n总耗时 {time.time()-t0:.2f}s -> 输出/")

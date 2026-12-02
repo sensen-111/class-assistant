@@ -30,3 +30,6 @@ data/*.db
 Thumbs.db
 
 data/mplcache/
+
+# 补丁备份目录（不入库）
+_bak_before_*/
