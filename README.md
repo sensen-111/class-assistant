@@ -77,6 +77,24 @@ docs/              截图与说明
 
 `演示数据/主演示/` 是 4 场考试、52 人的**合成数据**，用 `random.seed(20261201)` 生成，人名都是假的（故意用欧阳、司马这类复姓，一眼能看出来）。里面还故意造了坑：整场缺考、超长姓名、表头不在第一行——用来验证真实数据的兼容性。
 
+## Roadmap
+
+| 版本 | 内容 | 状态 |
+|---|---|---|
+| **V1.0** | 成绩单分析与多模态报告生成：Word 老师版 / 学生通报 / 班会长图 / 家长群简报，含整体走势、偏科、缺考、谈心名单、可选 AI 建议 | ✅ 已完成 |
+| **V1.1** | 单题变式生成与课后加练卷 | 🚧 开发中 |
+| **V1.2** | 网页端 UI（FastAPI / Streamlit，本地运行） | ⬜ 计划中 |
+
+### V1.1 现在到哪一步
+
+- **已完成**：题纲 JSON → `paper.py` 排 A4 两栏卷面 + 答案页 + 易错点，0.28 秒出卷；三道真题验证过（初三化学·化学式计算、几何旋转与费马点、三角函数），几何图按真实坐标绘制。
+- **仍是人工**：从「老师拍的原题」到「题纲 JSON」这一步不做 AI 自动读题——读错一个数字，整张卷子就废了，得不偿失。
+- **下一步**：等老师提供电路图，补一套电路布局模板。
+
+### V1.2 的一条底线
+
+网页端只在**老师自己的电脑上运行**（`127.0.0.1`），不做公网多用户服务。一旦放到云端，学生成绩就离开了「数据不出本机」这条底线——这条底线不能为了「看起来更像产品」而让。
+
 ## 一个人做这件事的取舍
 
 - **AI 只做建议，不写正文**：报告里的每一句话都来自模板，AI 只参与「培优补差」那一节，且失败自动回退。老师最怕的是「AI 记错人名」，所以架构上就不给它这个机会。
@@ -96,5 +114,5 @@ MIT，见 [LICENSE](LICENSE)。图表由 matplotlib 渲染，遵循其 PSF 许�
 
 Everything runs locally — no upload, no account. The only optional network call is an AI-generated "who needs attention" paragraph, which sends **aggregated numbers only**, never names or student IDs.
 
-Python 3.10+, deps in `requirements.txt`, MIT licensed. Run `python core_run.py 演示数据/主演示` with the bundled synthetic data to try it.
+Python 3.10+, deps in `requirements.txt`, MIT licensed. Roadmap: V1.0 shipped, V1.1 (per-question variant worksheets) in progress, V1.2 (local web UI) planned. Run `python core_run.py 演示数据/主演示` with the bundled synthetic data to try it.
 </details>
