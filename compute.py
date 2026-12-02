@@ -31,7 +31,17 @@ from loader import load_many, load_rows, scan_dir
 if os.path.isdir(src):
     files = scan_dir(src)
     if not files:
-        raise SystemExit(f"目录里没有成绩文件：{src}")
+        others = [f for f in os.listdir(src)
+                  if f.lower().endswith((".xls", ".et", ".numbers"))]
+        if others:
+            raise SystemExit(
+                f"这个文件夹里只有 {others[0]} 这类旧格式，读不了。\n"
+                "请用 Excel 打开它 → 另存为「Excel 工作簿(*.xlsx)」→ 再放进来。"
+            )
+        raise SystemExit(
+            f"这个文件夹里没有成绩文件：{src}\n"
+            "支持 .xlsx / .xlsm / .csv；如果是 .xls（旧格式），请先用 Excel 另存为 .xlsx。"
+        )
     rows = load_many(files)
     print(f"从目录读入 {len(files)} 个文件：{[os.path.basename(f) for f in files]}")
 else:

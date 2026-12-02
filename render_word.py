@@ -173,6 +173,9 @@ def para(text="", size=10.5, bold=False, color=None, align=None, space_before=0,
 
 
 def tip(text, space_before=10):
+    # 模板里如果自己写了前缀，就别再重复一次
+    if text.startswith("小助手温馨提示："):
+        text = text[len("小助手温馨提示："):]
     p = doc.add_paragraph()
     r1 = p.add_run("小助手温馨提示：")
     r1.bold = True
@@ -557,19 +560,34 @@ if CLASSONLY:
     tip(f"大多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），"
         f"这一段往前一步就能拉开；也有一部分同学这次没发挥好，我们一起拉一把。")
 else:
-    low_n = A.get("低分段人数", 0)
-    peak_tpl = lang_lines("提示", "区间峰值")
-    if low_n and A.get("低分段"):
-        low_bucket = f'0-{int(A["满分"] * 0.5) - 1}'
-        low_tpl = lang_lines("提示", "区间落后")
-        if low_tpl:
-            line = low_tpl[n % len(low_tpl)].format(区间=low_bucket, 人数=low_n)
-        else:
-            line = f"有 {low_n} 位同学不到满分的 50%，建议先个别聊一聊。"
-    elif peak_tpl:
-        line = peak_tpl[n % len(peak_tpl)].format(区间=peak["区间"], 人数=peak["人数"])
+    # 按峰值所在分数档选组：<50% 低分段 / 50%–75% 中分段 / >75% 高分段
+    def _ratio(rng):
+        try:
+            lo, hi = str(rng).split("-")
+            return ((int(lo) + int(hi)) / 2) / (A.get("满分") or 1)
+        except Exception:
+            return 0.5
+
+    r = _ratio(peak["区间"])
+    _key = "低分段" if r < 0.5 else ("中分段" if r <= 0.75 else "高分段")
+    _tpl = lang_lines("提示", _key)
+    if _tpl:
+        line = _tpl[n % len(_tpl)].format(区间=peak["区间"], 人数=peak["人数"])
     else:
-        line = f"多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），这段努努力就能补上。"
+        # 旧模板兼容：没有新分组时退回「峰值/落后」两套
+        low_n = A.get("低分段人数", 0)
+        peak_tpl = lang_lines("提示", "区间峰值")
+        if low_n and A.get("低分段"):
+            low_bucket = f'0-{int(A["满分"] * 0.5) - 1}'
+            low_tpl = lang_lines("提示", "区间落后")
+            if low_tpl:
+                line = low_tpl[n % len(low_tpl)].format(区间=low_bucket, 人数=low_n)
+            else:
+                line = f"有 {low_n} 位同学不到满分的 50%，建议先个别聊一聊。"
+        elif peak_tpl:
+            line = peak_tpl[n % len(peak_tpl)].format(区间=peak["区间"], 人数=peak["人数"])
+        else:
+            line = f"多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），这段努努力就能补上。"
     tip(line)
 
 
@@ -735,6 +753,13 @@ if not CLASSONLY:
                      size=9, color=GRAY, space_before=2)
         else:
             para("本次无缺考记录。")
+
+# Word 规定表格后面必须有段落，默认会给一整行高，容易多出空白页
+_tail = doc.add_paragraph()
+_tail.paragraph_format.space_before = Pt(0)
+_tail.paragraph_format.space_after = Pt(0)
+_tail_run = _tail.add_run("")
+_tail_run.font.size = Pt(1)
 
 # Word 规定表格后必须有段落，默认行距会撑出一整页空白：用 1 磅 + 精确行距
 _tail = doc.add_paragraph()

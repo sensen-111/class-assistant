@@ -1,5 +1,14 @@
 """统一读取成绩表：csv / xlsx 都行"""
 import csv
+import os
+
+
+def _bad_header(path):
+    raise SystemExit(
+        f"文件「{os.path.basename(path)}」里找不到表头行。\n"
+        "表头需要同时包含「姓名」和「考试」（或「学号」）两列。\n"
+        "常见原因：表头被删了、表头不在第一行、或者选错了 sheet。"
+    )
 
 
 def load_rows(path):
@@ -11,12 +20,15 @@ def load_rows(path):
         ws = wb.active
         data = [list(r) for r in ws.iter_rows(values_only=True)]
         # 找表头行：含「姓名」且含「考试」或「学号」的那一行
-        head_i = 0
+        head_i = None
         for i, r in enumerate(data[:15]):
             cells = [str(c or "").strip() for c in r]
             if any("姓名" in c for c in cells) and any(("考试" in c or "学号" in c) for c in cells):
                 head_i = i
                 break
+        if head_i is None:
+            # 找不到表头就报错，绝不拿第一条数据当表头（那会静默少掉一整场考试）
+            _bad_header(path)
         head = [str(c or "").strip() for c in data[head_i]]
         out = []
         for r in data[head_i + 1:]:
@@ -33,12 +45,21 @@ def load_rows(path):
                 out.append(d)
         return out
     # CSV：先试 utf-8-sig，再试 gbk（老师电脑上另存的中文 csv 常是 gbk）
+    rows = None
     for enc in ("utf-8-sig", "gbk", "utf-8"):
         try:
-            return list(csv.DictReader(open(path, encoding=enc)))
+            with open(path, encoding=enc, newline="") as f:
+                rows = list(csv.DictReader(f))
+            break
         except UnicodeDecodeError:
             continue
-    raise SystemExit(f"读不了这个文件：{path}")
+    if rows is None:
+        raise SystemExit(f"读不了这个文件：{path}")
+    if rows:
+        keys = [k.strip() for k in (rows[0].keys() if rows[0] else []) if k]
+        if not any("姓名" in k for k in keys) or not any("考试" in k or "学号" in k for k in keys):
+            _bad_header(path)
+    return rows
 
 
 
