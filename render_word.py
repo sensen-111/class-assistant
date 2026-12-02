@@ -1,0 +1,798 @@
+"""渲染模块：analysis.json -> Word 报告
+
+两种受众：
+  AUDIENCE=teacher 老师版（完整：排名、偏科、缺考、待关注）
+  AUDIENCE=class   学生版（只有班级整体 + 亮点 + 进步之星，无排名无退步无点名）
+人设：PERSONA=cute|high_iq|foreman|calm（见 personas.py）
+
+用法：
+  python3 render_word.py                                   # 老师版
+  AUDIENCE=class python3 render_word.py 输出/analysis.json 输出/班级通报.docx
+"""
+import json
+import os
+import sys
+
+import matplotlib
+
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from matplotlib import font_manager
+from docx import Document
+from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.enum.text import WD_ALIGN_PARAGRAPH
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+from docx.shared import Cm, Pt, RGBColor
+
+import cover
+from personas import CARE, PERSONAS, care_lines, fill, lang_lines, render as persona
+from state import runs as run_count
+
+src = sys.argv[1] if len(sys.argv) > 1 else "输出/analysis.json"
+AUDIENCE = os.environ.get("AUDIENCE", "teacher")
+PERSONA = os.environ.get("PERSONA") or ("calm" if AUDIENCE == "teacher" else "cute")
+CLASSONLY = AUDIENCE == "class"
+COMPARE_ONLY = os.environ.get("CLASSREPORT_MODE") == "compare"
+DST = sys.argv[2] if len(sys.argv) > 2 else (
+    "输出/班级学习通报-学生版.docx" if CLASSONLY else "输出/班级分析报告.docx")
+CHART_DIR = "输出/charts"
+import hashlib
+
+
+def cached(path, sig):
+    """图没变就直接复用，省掉 matplotlib 的 1 秒"""
+    key = hashlib.md5(sig.encode()).hexdigest()[:12]
+    side = path + ".sig"
+    if os.path.exists(path) and os.path.exists(side):
+        if open(side).read().strip() == key:
+            return path
+    open(side, "w").write(key)
+    return None
+os.makedirs(CHART_DIR, exist_ok=True)
+
+A = json.load(open(src, encoding="utf-8"))
+meta, exams = A["meta"], A["meta"]["考试"]
+last = exams[-1]
+ls = A["exam_stats"][last]
+ss = ls["科目"]
+subjects = meta["科目"]
+best = max(ss, key=lambda s: ss[s]["平均分"])
+worst = min(ss, key=lambda s: ss[s]["平均分"])
+
+CANDIDATES = ["Microsoft YaHei", "微软雅黑", "WenQuanYi Micro Hei", "Noto Sans CJK SC",
+              "SimHei", "Source Han Sans SC", "PingFang SC"]
+have = {f.name for f in font_manager.fontManager.ttflist}
+FONT = next((c for c in CANDIDATES if c in have), None)
+if FONT:
+    plt.rcParams["font.sans-serif"] = [FONT]
+plt.rcParams["axes.unicode_minus"] = False
+
+NAVY, ACCENT, GRAY = "1F3864", "C00000", "595959"
+GOLD, INK, GRID = "#C9A227", "#2B2F45", "#E3E7F0"
+
+
+# ---------------- 图表 ----------------
+def chart_subjects():
+    names = subjects
+    hit = cached(f"{CHART_DIR}/subjects.png", last + json.dumps(ss, sort_keys=True))
+    if hit:
+        return hit
+    avgs = [ss[s]["平均分"] for s in names]
+    passes = [ss[s]["及格率"] for s in names]
+    fig, ax = plt.subplots(figsize=(7.2, 3.2), dpi=200)
+    colors = [GOLD if s2 == best else "#" + NAVY for s2 in names]
+    bars = ax.bar(names, avgs, color=colors, width=0.55, zorder=3)
+    for b, v in zip(bars, avgs):
+        ax.text(b.get_x() + b.get_width() / 2, v + 1.5, f"{v}", ha="center",
+                fontsize=10, color="#" + NAVY, fontweight="bold")
+    for i, p in enumerate(passes):
+        c = INK if names[i] == best else "white"   # 金色柱上白字看不清
+        ax.text(i, 4, f"及格率\n{p}%", ha="center", fontsize=8, color=c)
+    ax.axhline(60, color=GOLD, ls="--", lw=1.2, zorder=2)
+    ax.set_ylim(0, 100)
+    ax.set_ylabel("平均分")
+    ax.set_title(f"{last} · 各科平均分与及格率（金色虚线为及格线 60）", fontsize=12,
+                 color="#" + NAVY, fontweight="bold", pad=12)
+    ax.grid(axis="y", ls=":", color=GRID, zorder=0)
+    ax.tick_params(colors=INK, labelsize=10)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    fig.tight_layout()
+    p = f"{CHART_DIR}/subjects.png"
+    fig.savefig(p)
+    plt.close(fig)
+    return p
+
+
+def chart_dist():
+    d = A["dist"]
+    hit = cached(f"{CHART_DIR}/dist.png", json.dumps(d, sort_keys=True))
+    if hit:
+        return hit
+    fig, ax = plt.subplots(figsize=(7.2, 2.8), dpi=200)
+    top_n = max(x["人数"] for x in d)
+    colors = [GOLD if x["人数"] == top_n else "#" + NAVY for x in d]
+    ax.bar([x["区间"] for x in d], [x["人数"] for x in d], color=colors, width=0.6, zorder=3)
+    for i, x in enumerate(d):
+        ax.text(i, x["人数"] + 0.3, str(x["人数"]), ha="center", fontsize=9,
+                color="#" + NAVY, fontweight="bold")
+    ax.set_title(f"{last} · 总分分布（满分 {meta['满分']}）", fontsize=12,
+                 color="#" + NAVY, fontweight="bold", pad=12)
+    ax.grid(axis="y", ls=":", color=GRID, zorder=0)
+    ax.tick_params(colors=INK, labelsize=10)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    fig.tight_layout()
+    p = f"{CHART_DIR}/dist.png"
+    fig.savefig(p)
+    plt.close(fig)
+    return p
+
+
+# ---------------- Word ----------------
+doc = Document()
+sec = doc.sections[0]
+sec.top_margin = sec.bottom_margin = Cm(2.0)
+sec.left_margin = sec.right_margin = Cm(2.2)
+
+normal = doc.styles["Normal"]
+normal.font.name = FONT or "微软雅黑"
+normal.font.size = Pt(10.5)
+normal.element.rPr.rFonts.set(qn("w:eastAsia"), FONT or "微软雅黑")
+normal.paragraph_format.space_after = Pt(4)
+normal.paragraph_format.line_spacing = 1.25
+
+CN = "一二三四五六七八九十"
+_chapter = [0]
+
+
+def shade(cell, hex_color):
+    tcPr = cell._tc.get_or_add_tcPr()
+    old = tcPr.find(qn("w:shd"))
+    if old is not None:
+        tcPr.remove(old)
+    el = OxmlElement("w:shd")
+    el.set(qn("w:fill"), hex_color)
+    tcPr.insert_element_before(el, "w:noWrap", "w:tcMar", "w:textDirection",
+                               "w:tcFitText", "w:vAlign", "w:hideMark")
+
+
+def para(text="", size=10.5, bold=False, color=None, align=None, space_before=0, space_after=4):
+    p = doc.add_paragraph()
+    run = p.add_run(text)
+    run.bold = bold
+    run.font.size = Pt(size)
+    if color:
+        run.font.color.rgb = RGBColor.from_string(color)
+    if align:
+        p.alignment = align
+    p.paragraph_format.space_before = Pt(space_before)
+    p.paragraph_format.space_after = Pt(space_after)
+    return p
+
+
+def tip(text, space_before=10):
+    p = doc.add_paragraph()
+    r1 = p.add_run("小助手温馨提示：")
+    r1.bold = True
+    r1.font.size = Pt(10)
+    r1.font.color.rgb = RGBColor.from_string("2E75B6")
+    r2 = p.add_run(text)
+    r2.font.size = Pt(10)
+    r2.font.color.rgb = RGBColor.from_string("2E75B6")
+    p.paragraph_format.space_before = Pt(space_before)
+    p.paragraph_format.space_after = Pt(4)
+    return p
+
+
+def heading(text):
+    num = CN[_chapter[0]] if _chapter[0] < len(CN) else str(_chapter[0] + 1)
+    _chapter[0] += 1
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(14)
+    p.paragraph_format.space_after = Pt(6)
+    pPr0 = p._p.get_or_add_pPr()
+    shd = OxmlElement("w:shd")
+    shd.set(qn("w:fill"), NAVY)
+    pPr0.append(shd)
+    p.paragraph_format.left_indent = Cm(0.25)
+    for t in (f"{num} ", text):
+        r = p.add_run(t)
+        r.bold = True
+        r.font.size = Pt(12.5)
+        r.font.color.rgb = RGBColor.from_string("FFFFFF")
+    return p
+
+
+
+def _no_borders(tbl):
+    tblPr = tbl._tbl.tblPr
+    old = tblPr.find(qn("w:tblBorders"))
+    if old is not None:
+        tblPr.remove(old)
+    borders = OxmlElement("w:tblBorders")
+    for edge in ("top", "left", "bottom", "right", "insideH", "insideV"):
+        el = OxmlElement(f"w:{edge}")
+        el.set(qn("w:val"), "nil")
+        borders.append(el)
+    tblPr.insert_element_before(borders, "w:shd", "w:tblLayout", "w:tblCellMar",
+                                "w:tblLook", "w:tblCaption", "w:tblDescription")
+
+
+def _cell_border(cell, edge="bottom", color="D9DEE8", sz=4):
+    tcPr = cell._tc.get_or_add_tcPr()
+    borders = tcPr.find(qn("w:tcBorders"))
+    if borders is None:
+        borders = OxmlElement("w:tcBorders")
+        tcPr.insert_element_before(borders, "w:shd", "w:noWrap", "w:tcMar",
+                                   "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
+    el = OxmlElement(f"w:{edge}")
+    el.set(qn("w:val"), "single")
+    el.set(qn("w:sz"), str(sz))
+    el.set(qn("w:color"), color)
+    ORDER = ["w:top", "w:left", "w:bottom", "w:right", "w:insideH", "w:insideV"]
+    pos = ORDER.index(f"w:{edge}")
+    idx = 0
+    for child in list(borders):
+        if child.tag in ORDER and ORDER.index(child.tag) < pos:
+            idx += 1
+    borders.insert(idx, el)
+
+
+def _cell_pad(cell, top=60, bottom=60):
+    tcPr = cell._tc.get_or_add_tcPr()
+    old = tcPr.find(qn("w:tcMar"))
+    if old is not None:
+        tcPr.remove(old)
+    mar = OxmlElement("w:tcMar")
+    for k, v in (("top", top), ("bottom", bottom)):
+        el = OxmlElement(f"w:{k}")
+        el.set(qn("w:w"), str(v))
+        el.set(qn("w:type"), "dxa")
+        mar.append(el)
+    tcPr.insert_element_before(mar, "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
+
+
+def table(headers, rows, widths=None, font_size=9):
+    t = doc.add_table(rows=1, cols=len(headers))
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    _no_borders(t)
+    hdr = t.rows[0].cells
+    for i, h in enumerate(headers):
+        hdr[i].text = ""
+        p = hdr[i].paragraphs[0]
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        r = p.add_run(str(h))
+        r.bold = True
+        r.font.size = Pt(font_size)
+        r.font.color.rgb = RGBColor.from_string("FFFFFF")
+        shade(hdr[i], NAVY)
+        _cell_pad(hdr[i])
+        _cell_border(hdr[i], "bottom", "FFFFFF", 6)
+    for ri, row in enumerate(rows):
+        cells = t.add_row().cells
+        for ci, v in enumerate(row):
+            cells[ci].text = ""
+            p = cells[ci].paragraphs[0]
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER if ci else WD_ALIGN_PARAGRAPH.LEFT
+            r = p.add_run(str(v))
+            r.font.size = Pt(font_size)
+            _cell_pad(cells[ci], 46, 46)
+            if ri % 2 == 1:
+                shade(cells[ci], "F2F6FC")
+            else:
+                shade(cells[ci], "FFFFFF")
+    if widths:
+        for row in t.rows:
+            for i, w in enumerate(widths):
+                row.cells[i].width = Cm(w)
+    return t
+
+
+# ---------------- 封面 ----------------
+from docx.enum.section import WD_SECTION
+
+title = "班级学习情况通报" if CLASSONLY else "班级学业分析报告"
+COVER = f"输出/cover_{'class' if CLASSONLY else 'teacher'}.png"
+cover.make(COVER, title, meta["班级"], A["对比区间"], f"生成于 {meta['生成']}",
+           note="班级内部材料 · 请勿外传" if not CLASSONLY else "班级内部材料")
+sec.paragraph_format if False else None
+for m in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
+    setattr(sec, m, Cm(0))
+p0 = doc.add_paragraph()
+p0.alignment = WD_ALIGN_PARAGRAPH.CENTER
+p0.paragraph_format.space_before = Pt(0)
+p0.paragraph_format.space_after = Pt(0)
+p0.add_run().add_picture(COVER, width=Cm(21.0))
+
+# 正文另起一节，恢复页边距
+body = doc.add_section(WD_SECTION.NEW_PAGE)
+body.top_margin = body.bottom_margin = Cm(2.0)
+body.left_margin = body.right_margin = Cm(2.2)
+body.header.is_linked_to_previous = False
+body.footer.is_linked_to_previous = False
+hp = body.header.paragraphs[0]
+hp.text = ""
+hr = hp.add_run(f"{meta['班级']} · {title}")
+hr.font.size = Pt(8)
+hr.font.color.rgb = RGBColor.from_string("9AA3B2")
+hp.alignment = WD_ALIGN_PARAGRAPH.RIGHT
+fp = body.footer.paragraphs[0]
+fp.text = ""
+fr = fp.add_run("第 ")
+fr.font.size = Pt(8)
+fr.font.color.rgb = RGBColor.from_string("9AA3B2")
+from docx.oxml import OxmlElement as _OE
+fld = _OE("w:fldSimple")
+fld.set(qn("w:instr"), "PAGE")
+run_el = _OE("w:r")
+rpr = _OE("w:rPr")
+sz = _OE("w:sz"); sz.set(qn("w:val"), "16"); rpr.append(sz)
+run_el.append(rpr)
+t_el = _OE("w:t"); t_el.text = "1"; run_el.append(t_el)
+fld.append(run_el)
+fp._p.append(fld)
+fr2 = fp.add_run(" 页 · 班级小助手")
+fr2.font.size = Pt(8)
+fr2.font.color.rgb = RGBColor.from_string("9AA3B2")
+fp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+if CLASSONLY:
+    para("说明：本版只呈现班级整体情况，不含个人排名。想看自己名次的同学，请找老师单独了解。",
+         size=9, color=GRAY, align=WD_ALIGN_PARAGRAPH.CENTER, space_after=6)
+else:
+    para("内部材料 · 请勿外传（含学生姓名与个人成绩）", size=9, color=ACCENT,
+         align=WD_ALIGN_PARAGRAPH.CENTER, space_after=6)
+
+# ---------------- 首次欢迎 / 熟悉度问候（仅老师版） ----------------
+if not CLASSONLY:
+    n = run_count()
+    n = max(n, 1)
+    if n <= 1:
+        para("老师你好，我是您的班级小助手 😉", size=15, bold=True, color=ACCENT,
+             space_before=10, space_after=2)
+        para("我可以为您：", size=10.5, color=GRAY, space_after=2)
+        for line in ("1. 分析学生每一次的成绩数据",
+                     "2. 帮您生成相似错题",
+                     "3. 记住您的每一次错题集",
+                     "4. 做您和同学们的学习助手～"):
+            para(line, size=10.5, space_before=1, space_after=1)
+        para("这是第一份报告，我先按能看懂的排；用几次之后我会更懂您和这个班。",
+             size=9, color=GRAY, space_before=4, space_after=6)
+    elif n <= 4:
+        para(f"老师好，这是第 {n} 次帮您整理，慢慢熟悉起来了 🙂", size=10, color=GRAY,
+             space_before=4, space_after=4)
+    elif n <= 9:
+        para(f"老师，第 {n} 次见面啦，这次的数据我多看了两眼。", size=10, color=GRAY,
+             space_before=4, space_after=4)
+    else:
+        para(f"老师，这是第 {n} 次了，您的班我越来越熟了。", size=10, color=GRAY,
+             space_before=4, space_after=4)
+
+# ---------------- 回访：上次点过名的同学，这次怎么样（仅老师版，第 5 次起） ----------------
+if not CLASSONLY:
+    _rv = A.get("回访") or {}
+    _n = max(run_count(), 1)
+    if _n >= 5 and _rv.get("状态") == "有" and _rv.get("上次点名"):
+        _still = _rv.get("还退着") or []
+        _up = _rv.get("回升") or []
+        _who = "、".join(x["姓名"] for x in (_still or _up)[:3])
+        _d = {"人数": _rv["上次点名"], "剩下": _rv.get("还退着人数", 0),
+              "涨幅": abs(round(sum(x["这次变化"] for x in _up[:3]) / len(_up[:3]))) if _up else 0}
+        if _still and _up:
+            _key = "混合"
+        elif _still:
+            _key = "还退着"
+        elif _up:
+            _key = "回升"
+        else:
+            _key = "持平"
+        _tpl = lang_lines("回访", _key, [])
+        if _tpl:
+            para(fill(_tpl[_n % len(_tpl)], 名单=_who, **_d),
+                 size=10, color=GRAY, space_before=2, space_after=4)
+
+# ---------------- 第一页：今天先做这三件事（仅老师版） ----------------
+if not CLASSONLY:
+    down = sorted([x for x in A["students"] if x.get("较上次", 0) <= -6], key=lambda x: x["较上次"])[:3]
+    worst_subj = min(subjects, key=lambda s: (ss[s]["及格率"], ss[s]["平均分"]))
+    stars = [x["姓名"] for x in A["improved"][:3]]
+
+    p = doc.add_paragraph()
+    p.paragraph_format.space_before = Pt(16)
+    p.paragraph_format.space_after = Pt(2)
+    _titles = ["小助手建议今天可以先做这三件事哦",
+               "老师，今天这三件事或许可以先排一排～",
+               "小助手理了一下，今天先看这三件就好",
+               "今天的重点小助手已经挑好了，就这三件～"]
+    r = p.add_run(_titles[n % len(_titles)])
+    r.bold = True
+    r.font.size = Pt(15)
+    r.font.color.rgb = RGBColor.from_string(ACCENT)
+
+
+
+    def block(icon, title, body):
+        pp = doc.add_paragraph()
+        pp.paragraph_format.space_before = Pt(6)
+        pp.paragraph_format.space_after = Pt(2)
+        r1 = pp.add_run(f"{icon} {title}")
+        r1.bold = True
+        r1.font.size = Pt(11.5)
+        r1.font.color.rgb = RGBColor.from_string(NAVY)
+        pb = doc.add_paragraph()
+        pb.paragraph_format.space_after = Pt(8)
+        pb.paragraph_format.left_indent = Cm(0.5)
+        rb = pb.add_run(body)
+        rb.font.size = Pt(10.5)
+        return pb
+
+    if down:
+        # 口径：说「较上次退后 N 名」，并把基准考试名写出来（用户 2026-12-01 拍板）
+        _base = exams[-2] if len(exams) >= 2 else exams[-1]
+        names = "、".join(f"{x['姓名']}（较上次退后 {-x['较上次']} 名）" for x in down)
+        _talk = lang_lines("行动清单", "谈心")
+        _line = (_talk[n % len(_talk)] if _talk else
+                 "{名单}这几位同学最近下降明显，建议先聊聊近况。")
+        block("①", "今日必做 · 优先谈心", _line.format(名单=names, 基准=_base))
+    else:
+        block("①", "今日必做 · 优先谈心", "小助手看了一圈，这次没有明显滑坡的同学，按平常节奏跟进就好啦。")
+
+    if A.get("items"):
+        worst_item = min(A["items"], key=lambda x: x["得分率"])
+        block("②", "明日课堂 · 建议重讲",
+              f"{worst_item['题号']} 题全班得分率仅 {worst_item['得分率']}%，建议明天花 10 分钟重讲这一类。")
+    else:
+        _review = lang_lines("行动清单", "重讲")
+        _st = ss[worst_subj]
+        _pass, _exc, _sd = _st["及格率"], _st.get("优秀率", 0), _st.get("标准差", 0)
+        # 按数据挑句子：及格率低→补基础；高分少→拔高；分化大→兼顾；都不错→巩固薄弱
+        if _pass < 70:
+            _idx = 0
+        elif _exc < 20:
+            _idx = 1
+        elif _sd >= 18:
+            _idx = 2
+        else:
+            _idx = 3
+        _line2 = (_review[_idx % len(_review)] if _review else
+                  f"本次{worst_subj}及格率仅有{_pass}，建议明天上课先花10分钟复习基础。")
+        block("②", "明日课堂 · 建议重讲",
+              _line2.format(科目=worst_subj, 及格率=f"{_pass}%"))
+
+    _praise = lang_lines("行动清单", "表扬")
+    _line3 = (_praise[n % len(_praise)] if _praise else
+              f"{'、'.join(stars)}，近期进步非常大！建议点名表扬。")
+    block("③", "表扬名单 · 建议点名", _line3.format(名单="、".join(stars)))
+
+
+# ---------------- 一句话结论 ----------------
+prev_avg = A["exam_stats"][exams[-2]]["总分平均"] if len(exams) > 1 else None
+trend = ""
+if prev_avg:
+    diff = ls["总分平均"] - prev_avg
+    trend = f"，比上一次{'上升' if diff >= 0 else '下降'} {abs(diff):.1f} 分"
+para("小助手本次总结", size=12, bold=True, color=ACCENT, space_before=6, space_after=2)
+if CLASSONLY:
+    para(f"这次大家总分平均 {ls['总分平均']} 分{trend}；{best} 是全班最强的一科（及格率 {ss[best]['及格率']}%），"
+         f"{worst} 还有不小空间，我们一起把它拉上来。", size=11, bold=True)
+else:
+    para(f"本次 {last} 班级总分平均 {ls['总分平均']} 分{trend}；{best} 表现最好（平均 {ss[best]['平均分']} 分），"
+         f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。",
+         size=11, bold=True)
+para(persona(PERSONA, "summary", best=best, worst=worst), size=12, bold=True, color=ACCENT)
+
+# ---------------- 关键数字卡片 ----------------
+def cards(items, cols=4):
+    t = doc.add_table(rows=2, cols=cols)
+    t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    _no_borders(t)
+    for i, (val, label) in enumerate(items[:cols]):
+        for r_i, txt, size, color, bold in ((0, label, 8.5, "C9D6F0", False),
+                                            (1, str(val), 20, "FFFFFF", True)):
+            c = t.cell(r_i, i)
+            c.text = ""
+            pp = c.paragraphs[0]
+            pp.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            rr = pp.add_run(txt)
+            rr.bold = bold
+            rr.font.size = Pt(size)
+            rr.font.color.rgb = RGBColor.from_string(color)
+            shade(c, NAVY)
+            pp.paragraph_format.space_before = Pt(7 if r_i == 0 else 0)
+            pp.paragraph_format.space_after = Pt(0 if r_i == 0 else 7)
+    return t
+
+
+if not CLASSONLY:
+    diff_v = (ls["总分平均"] - A["exam_stats"][exams[0]]["总分平均"]) if len(exams) > 1 else 0
+    cards([(meta["人数"], "参考人数"),
+           (f"{ls['总分平均']}", "总分平均"),
+           (f"{ls['总分最高']}", "班级最高"),
+           (f"{len(A['improved'])}", "进步人数")])
+    para("", size=4, space_after=2)
+
+# ---------------- 多次考试整体走势（仅老师版） ----------------
+if not CLASSONLY and len(A.get("trend", [])) > 1:
+    heading("这几次考试的整体走势")
+    tr = A["trend"]
+    rows = []
+    for i, t in enumerate(tr):
+        prev = tr[i - 1]["总分平均"] if i else None
+        diff = f"{t['总分平均'] - prev:+.1f}" if prev is not None else "—"
+        rows.append([t["考试"], t["总分平均"], diff])
+    table(["考试", "总分平均", "较上一场"], rows, widths=[5.0, 4.0, 4.0], font_size=9)
+    if A.get("趋势结论"):
+        para(A["趋势结论"], size=11, bold=True, space_before=6)
+    if len(tr) >= 3:
+        best_exam = max(tr, key=lambda x: x["总分平均"])
+        worst_exam = min(tr, key=lambda x: x["总分平均"])
+        para(f"最高是{best_exam['考试']}（{best_exam['总分平均']}），"
+             f"最低是{worst_exam['考试']}（{worst_exam['总分平均']}）。", size=10, space_before=2)
+
+# ---------------- 总体概况（仅老师版） ----------------
+if not CLASSONLY:
+    heading("总体概况")
+    rows = [["班级人数", f"{meta['人数']} 人"], ["考试场次", " → ".join(exams)],
+            ["总分平均", f"{ls['总分平均']} / {meta['满分']}"],
+            ["最高 / 最低", f"{ls['总分最高']} / {ls['总分最低']}"],
+            ["缺考记录", f"{meta['缺考记录数']} 条（见最后一节）"],
+            ["统计口径", meta["口径"]]]
+    table(["项目", "内容"], rows, widths=[4.0, 12.0])
+
+# ---------------- 二、各科表现 ----------------
+heading("各科表现")
+doc.add_picture(chart_subjects(), width=Cm(16.0))
+table(["科目", "平均分", "及格率", "最高", "最低", "有效人数"],
+      [[s, ss[s]["平均分"], f"{ss[s]['及格率']}%", ss[s]["最高"], ss[s]["最低"], ss[s]["人数"]]
+       for s in subjects], widths=[3.4, 2.4, 2.4, 2.0, 2.0, 2.4])
+if CLASSONLY:
+    para(f"{best} 是这次表现最亮的一科，及格率 {ss[best]['及格率']}%，平均 {ss[best]['平均分']} 分。", size=10)
+
+# ---------------- 三、成绩分布 ----------------
+heading("成绩分布")
+doc.add_picture(chart_dist(), width=Cm(16.0))
+peak = max(A["dist"], key=lambda x: x["人数"])
+if CLASSONLY:
+    tip(f"大多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），"
+        f"这一段往前一步就能拉开；也有一部分同学这次没发挥好，我们一起拉一把。")
+else:
+    low_n = A.get("低分段人数", 0)
+    peak_tpl = lang_lines("提示", "区间峰值")
+    if low_n and A.get("低分段"):
+        low_bucket = f'0-{int(A["满分"] * 0.5) - 1}'
+        low_tpl = lang_lines("提示", "区间落后")
+        if low_tpl:
+            line = low_tpl[n % len(low_tpl)].format(区间=low_bucket, 人数=low_n)
+        else:
+            line = f"有 {low_n} 位同学不到满分的 50%，建议先个别聊一聊。"
+    elif peak_tpl:
+        line = peak_tpl[n % len(peak_tpl)].format(区间=peak["区间"], 人数=peak["人数"])
+    else:
+        line = f"多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），这段努努力就能补上。"
+    tip(line)
+
+
+
+# ---------------- 学生版：本次亮点 ----------------
+if CLASSONLY:
+    heading("本次亮点")
+    # 各科及格率排名
+    rank_pass = sorted(subjects, key=lambda s: -ss[s]["及格率"])
+    # 相较首次的提升
+    first_stats = A["exam_stats"][exams[0]]["科目"]
+    gains = sorted(subjects, key=lambda s: -(ss[s]["平均分"] - first_stats[s]["平均分"]))
+    top_gain = gains[0]
+    g = ss[top_gain]["平均分"] - first_stats[top_gain]["平均分"]
+    para(f"· {rank_pass[0]}：全班及格率 {ss[rank_pass[0]]['及格率']}%，是这次最稳的一科。", size=10.5)
+    if g > 0:
+        para(f"· {top_gain}：比第一次考试平均分提高了 {g:.1f} 分，说明这套方法对路。", size=10.5)
+    best_pass_count = round(ss[rank_pass[0]]["及格率"] / 100 * meta["人数"])
+    para(f"· {rank_pass[0]} 有 {best_pass_count} 人及格，接近全班——这是可以复制的经验，"
+         f"其他科目照着这个节奏来。", size=10.5)
+    para("（想更细地知道自己哪道题丢分，可以找老师单独看卷子。）", size=9, color=GRAY)
+
+# ---------------- 学生版：本次优秀学生 ----------------
+SUBJ_CAT = [
+    (("高数", "数学", "物理", "化学", "程序设计", "计算机", "生物"), 0),   # 理科
+    (("语文", "英语", "思政", "历史", "地理", "政治"), 1),                # 文科
+    (("体育", "音乐", "美术", "劳动"), 2),                                # 体艺
+]
+
+
+def cat_of(sub):
+    for keys, idx in SUBJ_CAT:
+        if any(k in sub for k in keys):
+            return idx
+    return 3
+
+
+if CLASSONLY:
+    heading("本次优秀学生")
+    top1 = A.get("总分第一") or (A["students"][0]["姓名"] if A["students"] else "")
+    praised = {top1}          # 已经点过名的人，后面不再重复夸同一句
+    t = persona(PERSONA, "rank_top", variant=0, name=top1)
+    if t:
+        para("· " + t, size=10.5)
+    for item in A.get("单科第一", []):
+        if item["姓名"] == top1:      # 总第一已单独表扬，单科让给别人
+            continue
+        t = persona(PERSONA, "subject_top", variant=cat_of(item["科目"]),
+                    name=item["姓名"], subject=item["科目"])
+        if t:
+            para(f"· {t}", size=10.5)
+            praised.add(item["姓名"])
+    for i, s2 in enumerate([x for x in A.get("稳健", []) if x["姓名"] not in praised][:2]):
+        t = persona(PERSONA, "steady", variant=i, name=s2["姓名"])
+        if t:
+            para("· " + t, size=10.5)
+
+
+
+
+# ---------------- 进步之星（仅学生版；老师版首页已点名） ----------------
+if CLASSONLY:
+    heading("进步之星")
+    for i, x in enumerate(A["improved"][:3]):
+        para("· " + persona(PERSONA, "improved", variant=i, name=x["姓名"], delta=x["变化"],
+                             subject=x.get("提分科目", "")), size=11, space_before=2)
+
+# ---------------- 给老师的几句话（仅老师版） ----------------
+if not CLASSONLY:
+    heading("写在最后 · 给老师的几句话")
+    avg_down = prev_avg is not None and ls["总分平均"] < prev_avg
+    for line in care_lines(avg_down=avg_down, seed=n):
+        para(line, size=10.5, space_before=2)
+
+# ---------------- 培优补差建议（规则生成，不用大模型） ----------------
+heading("培优补差建议")
+
+_ai_lines, _ai_state = None, ""
+try:
+    import ai_suggest
+    _ai_lines, _ai_state = ai_suggest.ai_suggestions(A)
+except Exception as _e:
+    _ai_state = f"模块异常：{_e}"
+
+if _ai_lines:
+    para("（下面这几条由模型根据统计数字撰写，数字全部来自本地计算；请老师过一眼再采用。）",
+         size=9, color=GRAY, space_after=4)
+    for i, line in enumerate(_ai_lines, 1):
+        mark = "①②③④⑤"[i - 1] if i <= 5 else str(i)
+        para(f"{mark} {line}", size=10.5, space_before=4)
+    _sugg = []
+else:
+    _sugg = []
+
+# ① 低分段：比加练更该先谈
+low_n = A.get("低分段人数", 0)
+if low_n:
+    _sugg.append(f"有 {low_n} 位同学总分不到满分的 50%，建议优先安排一次单独沟通，"
+                 f"先弄清楚是没跟上还是状态问题，再决定补什么。")
+
+# ② 最弱科目
+if ss[worst]["及格率"] < 70:
+    _sugg.append(f"{worst} 的及格率是 {ss[worst]['及格率']}%、平均 {ss[worst]['平均分']} 分，"
+                 f"建议下次课用 10 分钟重讲基础题，先把及格线以上的人拉稳。")
+else:
+    _sugg.append(f"各科及格率都在 70% 以上，{worst} 相对偏弱（{ss[worst]['及格率']}%），"
+                 f"可以给它加一轮针对性练习。")
+
+# ③ 趋势
+if A.get("趋势结论"):
+    _sugg.append(A["趋势结论"] + " 建议结合这两次的卷面难度一起看，别只看分数涨跌。")
+
+# ④ 缺考
+if meta["缺考记录数"]:
+    _sugg.append(f"本次有 {meta['缺考记录数']} 条缺考记录，建议核对是否需要补考或计入平时分。")
+
+if not _ai_lines:
+    for i, line in enumerate(_sugg, 1):
+        mark = "①②③④⑤"[i-1] if i <= 5 else str(i)
+        para(f"{mark} {line}", size=10.5, space_before=4)
+
+# ---------------- 附表（仅老师版） ----------------
+if not CLASSONLY:
+    heading("附表（需要核对时再翻）")
+
+    def subhead(t):
+        para(t, size=11, bold=True, color=NAVY, space_before=10, space_after=3)
+
+    # ---------------- 附表内容：对比模式只给缺考，完整模式给全量 ----------------
+    if COMPARE_ONLY:
+        para("（对比模式：只呈现整体走势与各科变化，不列个人排名。）", size=9.5, color=GRAY)
+        subhead("缺考名单（请老师确认）")
+        if A["missing"]:
+            table(["考试", "姓名", "科目"], [[m["考试"], m["姓名"], m["科目"]] for m in A["missing"]],
+                  widths=[5.0, 4.0, 5.0])
+        else:
+            para("本次无缺考记录。")
+    else:
+        subhead("总分排名与升降（完整各科分数见名册，此处只列名次）")
+        rows = []
+        for st in A["students"]:
+            ch = st["变化"]
+            tag = f"↑{ch}" if ch > 0 else (f"↓{-ch}" if ch < 0 else "—")
+            rows.append([st["名次"], st["姓名"], st["总分"], tag])
+        table(["名次", "姓名", "总分", "较首次"], rows,
+              widths=[2.4, 5.0, 3.6, 3.2], font_size=9)
+
+        subhead("偏科提醒")
+        if A["weak"]:
+            table(["姓名", "明显强项", "总名次", "单科名次", "差距"],
+                  [[w["姓名"], w["强项"], w["总名次"], w["单科名次"], f"+{w['差距']}"] for w in A["weak"]],
+                  widths=[3.0, 3.4, 2.6, 3.0, 2.4])
+        else:
+            para("本次没有明显的单科偏科现象。")
+
+        subhead("缺考名单（请老师确认）")
+        if A["missing"]:
+            show = A["missing"][:20]
+            table(["考试", "姓名", "科目"], [[m["考试"], m["姓名"], m["科目"]] for m in show],
+                  widths=[5.0, 4.0, 5.0])
+            if len(A["missing"]) > len(show):
+                para(f"另有 {len(A['missing']) - len(show)} 条，完整名单见 输出/缺考名单.csv。",
+                     size=9, color=GRAY, space_before=2)
+        else:
+            para("本次无缺考记录。")
+
+# Word 规定表格后必须有段落，默认行距会撑出一整页空白：用 1 磅 + 精确行距
+_tail = doc.add_paragraph()
+_tail.paragraph_format.space_before = Pt(0)
+_tail.paragraph_format.space_after = Pt(0)
+try:
+    from docx.oxml import OxmlElement as _OE2
+    _pPr = _tail._p.get_or_add_pPr()
+    _sp = _pPr.find(qn("w:spacing"))
+    if _sp is None:
+        _sp = _OE2("w:spacing")
+        _pPr.append(_sp)
+    _sp.set(qn("w:line"), "20")          # 20 twips = 1 磅
+    _sp.set(qn("w:lineRule"), "exact")
+except Exception:
+    pass
+_tail_run = _tail.add_run("")
+_tail_run.font.size = Pt(1)
+
+if A.get("missing"):
+    try:
+        import csv as _csv
+        os.makedirs("输出", exist_ok=True)
+        with open("输出/缺考名单.csv", "w", newline="", encoding="utf-8-sig") as _f:
+            _w = _csv.writer(_f)
+            _w.writerow(["考试", "姓名", "科目"])
+            for m in A["missing"]:
+                _w.writerow([m["考试"], m["姓名"], m["科目"]])
+    except Exception:
+        pass
+
+os.makedirs(os.path.dirname(DST) or ".", exist_ok=True)
+doc.save(DST)
+
+
+def _clean_theme(path):
+    """docx 主题里带着 Courier / MS 明朝 等字体，换台电脑会提示“字体缺失”。
+    这里把它们统一换成微软雅黑，并去掉按语言指定的日文字体。"""
+    import re
+    import shutil
+    import zipfile
+    tmp = path + ".tmp"
+    with zipfile.ZipFile(path) as zin, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zout:
+        for item in zin.infolist():
+            data = zin.read(item.filename)
+            if item.filename.startswith("word/theme/") and item.filename.endswith(".xml"):
+                t = data.decode("utf-8")
+                t = re.sub(r'<a:font script="[^"]*" typeface="[^"]*"/>', "", t)
+                t = re.sub(r'<a:latin typeface="[^"]*"/>', '<a:latin typeface="微软雅黑"/>', t)
+                t = re.sub(r'<a:ea typeface="[^"]*"/>', '<a:ea typeface="微软雅黑"/>', t)
+                data = t.encode("utf-8")
+            zout.writestr(item, data)
+    shutil.move(tmp, path)
+
+
+try:
+    _clean_theme(DST)
+except Exception as e:
+    print("（主题字体清理跳过：%s）" % e)
+
+print("Word ->", DST, "| 受众:", AUDIENCE, "| 人设:", PERSONA, "| 字体:", FONT)

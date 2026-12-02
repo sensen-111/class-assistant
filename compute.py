@@ -1,0 +1,273 @@
+"""计算模块：标准成绩表 -> analysis.json（唯一中间产物，渲染层只读它）
+
+用法：python3 compute.py [数据文件] [输出json]
+默认：data/fake_scores.csv -> 输出/analysis.json
+"""
+import csv
+import json
+import os
+import statistics
+import sys
+from collections import defaultdict
+
+SUBJECTS_FALLBACK = ["高数", "大学英语", "程序设计", "思政", "体育"]
+META_COLS = {"学号", "姓名", "考试", "班级"}
+PASS = 60
+
+src = sys.argv[1] if len(sys.argv) > 1 else "data/fake_scores.csv"
+dst = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith("--") else "输出/analysis.json"
+
+# --last N   只分析最近 N 场考试（默认全部）
+# --exams A,B  只分析指定考试（按给的名字）
+only_last, only_names = None, None
+for a in sys.argv[1:]:
+    if a.startswith("--last="):
+        only_last = int(a.split("=", 1)[1])
+    elif a.startswith("--exams="):
+        only_names = [x.strip() for x in a.split("=", 1)[1].split(",") if x.strip()]
+
+from loader import load_many, load_rows, scan_dir
+
+if os.path.isdir(src):
+    files = scan_dir(src)
+    if not files:
+        raise SystemExit(f"目录里没有成绩文件：{src}")
+    rows = load_many(files)
+    print(f"从目录读入 {len(files)} 个文件：{[os.path.basename(f) for f in files]}")
+else:
+    rows = load_rows(src)
+if not rows:
+    raise SystemExit("数据为空")
+
+subjects = [c for c in rows[0].keys() if c not in META_COLS] or SUBJECTS_FALLBACK
+exams, seen = [], set()
+for r in rows:
+    e = r["考试"].strip()
+    if e not in seen:
+        seen.add(e)
+        exams.append(e)
+
+if only_names:
+    missing = [n for n in only_names if n not in exams]
+    if missing:
+        raise SystemExit("这些考试名找不到：" + "、".join(missing) +
+                         "\n可选的考试：" + "、".join(exams))
+    exams = [e for e in exams if e in only_names]
+elif only_last:
+    exams = exams[-only_last:]
+
+info, data, missing = {}, defaultdict(dict), []
+for r in rows:
+    sid, name, exam = r["学号"].strip(), r["姓名"].strip(), r["考试"].strip()
+    info[sid] = name
+    rec = {}
+    for s in subjects:
+        v = (r.get(s) or "").strip()
+        if v in ("", "缺", "缺考", "-", "—"):
+            rec[s] = None
+            missing.append({"考试": exam, "姓名": name, "科目": s})
+        else:
+            rec[s] = float(v)
+    data[exam][sid] = rec
+
+
+def total_of(rec):
+    vals = [v for v in rec.values() if v is not None]
+    return round(sum(vals), 1) if vals else 0.0
+
+
+def rank_map(scores):
+    ordered = sorted(scores.items(), key=lambda kv: -kv[1])
+    out, last_v, last_r = {}, None, 0
+    for i, (sid, v) in enumerate(ordered, start=1):
+        if v != last_v:
+            last_r, last_v = i, v
+        out[sid] = last_r
+    return out
+
+
+totals = {e: {sid: total_of(rec) for sid, rec in data[e].items()} for e in exams}
+ranks = {e: rank_map(totals[e]) for e in exams}
+first, last = exams[0], exams[-1]
+
+# 总分分布（按 10 分一档，满分 = 科目数*100）
+full = len(subjects) * 100
+STEP = 50
+n_buckets = (full + STEP - 1) // STEP
+buckets = {i: 0 for i in range(n_buckets)}
+for sid, t in totals[last].items():
+    idx = min(int(t // STEP), n_buckets - 1)      # 超过满分也归到最后一档
+    buckets[idx] += 1
+dist = []
+for i in range(n_buckets):
+    lo = i * STEP
+    hi = min((i + 1) * STEP - 1, full)
+    dist.append({"区间": f"{lo}-{hi}", "人数": buckets[i]})
+
+# 低分段（总分不到满分的 50%）：这些人比"中等偏上"更该被看见
+low_line = full * 0.5
+low_scorers = [{"姓名": info[sid], "总分": totals[last][sid]}
+               for sid, t in totals[last].items() if t < low_line]
+low_scorers.sort(key=lambda x: x["总分"])
+
+exam_stats = {}
+for e in exams:
+    ss = {}
+    for s in subjects:
+        vals = [rec[s] for rec in data[e].values() if rec[s] is not None]
+        if not vals:
+            continue
+        avg = sum(vals) / len(vals)
+        ss[s] = {
+            "平均分": round(avg, 1),
+            "及格率": round(sum(1 for v in vals if v >= PASS) / len(vals) * 100),
+            "优秀率": round(sum(1 for v in vals if v >= 85) / len(vals) * 100),
+            "标准差": round(statistics.pstdev(vals), 1) if len(vals) > 1 else 0.0,
+            "最高": max(vals), "最低": min(vals), "人数": len(vals),
+        }
+    tt = list(totals[e].values())
+    exam_stats[e] = {
+        "科目": ss,
+        "总分平均": round(sum(tt) / len(tt), 1),
+        "总分最高": max(tt), "总分最低": min(tt),
+        "满分": full,
+    }
+
+# 单科 vs 总分 名次差 -> 偏科
+weak = []
+for sid in data[last]:
+    for s in subjects:
+        sc = {k: (v[s] if v[s] is not None else 0) for k, v in data[last].items()}
+        sr = rank_map(sc)[sid]
+        gap = ranks[last][sid] - sr
+        if gap >= 10:
+            weak.append({"姓名": info[sid], "强项": s, "总名次": ranks[last][sid],
+                         "单科名次": sr, "差距": gap})
+weak.sort(key=lambda x: -x["差距"])
+
+sids = sorted(ranks[last], key=lambda s: ranks[last][s])
+prev = exams[-2] if len(exams) > 1 else None
+students = []
+for sid in sids:
+    r_first = ranks[first].get(sid)
+    r_last = ranks[last].get(sid)
+    ch = (r_first - r_last) if (r_first is not None and r_last is not None) else None
+    row = {
+        "学号": sid, "姓名": info[sid],
+        "名次": ranks[last][sid], "总分": totals[last][sid],
+        "首次名次": r_first, "变化": ch,
+        "各科": data[last][sid],
+    }
+    if prev:
+        row["上次名次"] = ranks[prev][sid]
+        row["较上次"] = ranks[prev][sid] - ranks[last][sid]
+        delta_s = {}
+        for s2 in subjects:
+            a2 = data[last][sid].get(s2)
+            b2 = data[prev][sid].get(s2)
+            if a2 is not None and b2 is not None:
+                delta_s[s2] = round(a2 - b2, 1)
+        row["各科变化"] = delta_s
+        if delta_s:
+            bs = max(delta_s, key=lambda k: delta_s[k])
+            row["提分科目"] = bs if delta_s[bs] > 0 else ""
+    students.append(row)
+
+improved = sorted(students, key=lambda x: -x["变化"])[:8]
+
+# 单科第一
+subj_top = []
+for sub in subjects:
+    bs, bv = None, None
+    for sid, rec in data[last].items():
+        v = rec.get(sub)
+        if v is not None and (bv is None or v > bv):
+            bs, bv = sid, v
+    if bs:
+        subj_top.append({"科目": sub, "姓名": info[bs], "分数": bv})
+
+# 稳健：各次名次波动 ≤5 且最好名次 ≤15
+steady = []
+for sid in info:
+    rs = [ranks[e].get(sid) for e in exams]
+    if all(r is not None for r in rs) and max(rs) - min(rs) <= 5 and min(rs) <= 15:
+        steady.append({"姓名": info[sid], "名次": ranks[last][sid], "波动": max(rs) - min(rs)})
+steady.sort(key=lambda x: (x["波动"], x["名次"]))
+declined = sorted(students, key=lambda x: x["变化"])[:8]
+
+# 回访：上一次报告会点名「较上一场退后 ≥6 名」的同学（见 render_word 谈心名单），
+# 这次回头看他们怎么样——配合「越用越熟」的问候用，让老师觉得小助手是真记着人的。
+back = {"状态": "不足", "上次点名": 0, "还退着": [], "回升": []}
+if len(exams) >= 3:
+    e_now, e_prev, e_before = exams[-1], exams[-2], exams[-3]
+    flagged = []
+    for sid in data[e_now]:
+        if sid in ranks[e_prev] and sid in ranks[e_before]:
+            d_prev = ranks[e_before][sid] - ranks[e_prev][sid]
+            if d_prev <= -6:
+                d_now = ranks[e_prev][sid] - ranks[e_now][sid]
+                flagged.append({"姓名": info[sid], "上次变化": d_prev, "这次变化": d_now})
+    still = sorted([x for x in flagged if x["这次变化"] < 0], key=lambda x: x["这次变化"])
+    up = sorted([x for x in flagged if x["这次变化"] > 0], key=lambda x: -x["这次变化"])
+    # 口径对齐报告：「上回点过名的」= 上回谈心名单取退后最多的 3 位（render_word 同规则）
+    named = sorted(flagged, key=lambda x: x["上次变化"])[:3]
+    back = {
+        "状态": "有" if named else "无点名",
+        "上次考试": e_prev, "回访的是": e_prev,
+        "上次点名": len(named),
+        "还退着": [x for x in still if x in named][:3], "还退着人数": len([x for x in still if x in named]),
+        "回升": [x for x in up if x in named][:3], "回升人数": len([x for x in up if x in named]),
+        "上次名单": [x["姓名"] for x in named],
+    }
+
+trend = []
+for e in exams:
+    es = exam_stats[e]
+    trend.append({"考试": e, "总分平均": es["总分平均"],
+                  "各科": {k: v["平均分"] for k, v in es["科目"].items()}})
+
+trend_conclusion = ""
+if len(trend) >= 2:
+    d1, d2 = trend[0]["总分平均"], trend[-1]["总分平均"]
+    gap = round(d2 - d1, 1)
+    if gap >= 5:
+        trend_conclusion = f"从{trend[0]['考试']}到{trend[-1]['考试']}，班级总分平均上升了 {gap} 分，整体在进步。"
+    elif gap <= -5:
+        trend_conclusion = f"从{trend[0]['考试']}到{trend[-1]['考试']}，班级总分平均下降了 {abs(gap)} 分，整体需要拉一把。"
+    else:
+        trend_conclusion = f"从{trend[0]['考试']}到{trend[-1]['考试']}，班级总分平均变化 {gap:+} 分，整体基本持平。"
+
+result = {
+    "meta": {
+        "班级": rows[0].get("班级", "").strip() or "未填写班级",
+        "考试": exams, "人数": len(info), "科目": subjects,
+        "缺考记录数": len(missing), "满分": full,
+        "口径": "总分=各科相加；缺考不计入总分并单独列出；名次并列取同名次",
+        "生成": __import__("datetime").date.today().isoformat(),
+    },
+    "对比区间": f"{first} → {last}",
+    "exam_stats": exam_stats,
+    "dist": dist,
+    "students": students,
+    "improved": [{"姓名": s["姓名"], "变化": s["变化"], "提分科目": s.get("提分科目", ""),
+                  "提分幅度": s.get("各科变化", {}).get(s.get("提分科目", ""), 0)}
+                 for s in improved if (s.get("变化") or 0) > 0],
+    "declined": [{"姓名": s["姓名"], "变化": s["变化"], "提分科目": s.get("提分科目", "")}
+                 for s in declined if (s.get("变化") or 0) < 0],
+    "weak": weak[:15],
+    "missing": missing,
+    "trend": trend,
+    "趋势结论": trend_conclusion,
+    "低分段": low_scorers[:10],
+    "低分段人数": len(low_scorers),
+    "满分": full,
+    "单科第一": subj_top,
+    "稳健": steady[:3],
+    "回访": back,
+    "总分第一": students[0]["姓名"] if students else "",
+}
+
+os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+json.dump(result, open(dst, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+print(f"analysis.json 已生成 -> {dst}")
+print(f"班级={result['meta']['班级']} 人数={len(info)} 考试={exams} 缺考={len(missing)}")

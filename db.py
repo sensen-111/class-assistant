@@ -1,0 +1,159 @@
+"""SQLite 持久化层：成绩入库 + 趋势查询
+
+用法：
+  python3 db.py import data/fake_scores.csv     # 导入（重复导入会覆盖同场次）
+  python3 db.py trend                            # 打印班级/科目趋势
+  python3 db.py students                         # 学生名单
+表结构：
+  exams(id, name, date)
+  students(sid, name, klass)
+  scores(exam_id, sid, subject, score)   -- score 为 NULL 表示缺考
+"""
+import csv
+import os
+import sqlite3
+import sys
+from collections import defaultdict
+
+import os as _os
+
+_HERE = _os.path.dirname(_os.path.abspath(__file__))
+DB = _os.environ.get("CLASSDASH_DB") or _os.path.join(_HERE, "data", "class.db")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS exams (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT UNIQUE NOT NULL,
+  date TEXT
+);
+CREATE TABLE IF NOT EXISTS students (
+  sid TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  klass TEXT
+);
+CREATE TABLE IF NOT EXISTS scores (
+  exam_id INTEGER NOT NULL REFERENCES exams(id),
+  sid TEXT NOT NULL REFERENCES students(sid),
+  subject TEXT NOT NULL,
+  score REAL,
+  PRIMARY KEY (exam_id, sid, subject)
+);
+CREATE INDEX IF NOT EXISTS idx_scores_sid ON scores(sid);
+CREATE INDEX IF NOT EXISTS idx_scores_subject ON scores(subject);
+"""
+
+META = {"学号", "姓名", "考试", "班级"}
+
+
+def connect():
+    os.makedirs(os.path.dirname(DB), exist_ok=True)
+    con = sqlite3.connect(DB)
+    con.executescript(SCHEMA)
+    return con
+
+
+def import_csv(path):
+    from loader import load_many, load_rows, scan_dir
+    if os.path.isdir(path):
+        files = scan_dir(path)
+        if not files:
+            raise SystemExit(f"目录里没有成绩文件：{path}")
+        rows = load_many(files)
+        print(f"从目录读入 {len(files)} 个文件")
+    else:
+        rows = load_rows(path)
+    if not rows:
+        raise SystemExit("空文件")
+    subjects = [c for c in rows[0].keys() if c not in META]
+    con = connect()
+    cur = con.cursor()
+    exams = {}
+    n = 0
+    for r in rows:
+        en = r["考试"].strip()
+        if en not in exams:
+            cur.execute("INSERT OR IGNORE INTO exams(name) VALUES (?)", (en,))
+            cur.execute("SELECT id FROM exams WHERE name=?", (en,))
+            exams[en] = cur.fetchone()[0]
+        cur.execute(
+            "INSERT INTO students(sid,name,klass) VALUES (?,?,?) "
+            "ON CONFLICT(sid) DO UPDATE SET name=excluded.name, klass=COALESCE(excluded.klass, students.klass)",
+            (r["学号"].strip(), r["姓名"].strip(), (r.get("班级") or "").strip()))
+        for s in subjects:
+            v = (r.get(s) or "").strip()
+            score = None if v in ("", "缺", "缺考", "-", "—") else float(v)
+            cur.execute(
+                "INSERT INTO scores(exam_id,sid,subject,score) VALUES (?,?,?,?) "
+                "ON CONFLICT(exam_id,sid,subject) DO UPDATE SET score=excluded.score",
+                (exams[en], r["学号"].strip(), s, score))
+            n += 1
+    con.commit()
+    print(f"导入 {len(rows)} 行 / {len(exams)} 场考试 / {n} 条分数 -> {DB}")
+    con.close()
+
+
+def exam_trend():
+    con = connect()
+    cur = con.cursor()
+    cur.execute("SELECT id, name FROM exams ORDER BY id")
+    exams = cur.fetchall()
+    out = []
+    for eid, name in exams:
+        cur.execute("SELECT subject, AVG(score), COUNT(score) FROM scores "
+                    "WHERE exam_id=? AND score IS NOT NULL GROUP BY subject", (eid,))
+        subj = {s: {"avg": round(a, 1), "n": c} for s, a, c in cur.fetchall()}
+        cur.execute("SELECT sid, SUM(score) FROM scores WHERE exam_id=? AND score IS NOT NULL "
+                    "GROUP BY sid", (eid,))
+        totals = [t for _, t in cur.fetchall()]
+        out.append({
+            "考试": name,
+            "科目": subj,
+            "总分平均": round(sum(totals) / len(totals), 1) if totals else 0,
+            "人数": len(totals),
+        })
+    con.close()
+    return out
+
+
+def student_rank_history(sid):
+    con = connect()
+    cur = con.cursor()
+    cur.execute("SELECT id, name FROM exams ORDER BY id")
+    hist = []
+    for eid, name in cur.fetchall():
+        cur.execute("SELECT sid, SUM(score) t FROM scores WHERE exam_id=? AND score IS NOT NULL "
+                    "GROUP BY sid ORDER BY t DESC", (eid,))
+        ranked = cur.fetchall()
+        rank = next((i + 1 for i, (s, _) in enumerate(ranked) if s == sid), None)
+        total = dict(ranked).get(sid)
+        hist.append({"考试": name, "名次": rank, "总分": total, "人数": len(ranked)})
+    con.close()
+    return hist
+
+
+def reset():
+    """清库：换班/换学期、或测试数据污染时用"""
+    con = connect()
+    con.executescript("DELETE FROM scores; DELETE FROM exams; DELETE FROM students;")
+    con.commit()
+    con.close()
+    print("已清空数据库（scores / exams / students）")
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "trend"
+    if cmd == "import":
+        import_csv(sys.argv[2] if len(sys.argv) > 2 else "data/fake_scores.csv")
+    elif cmd == "trend":
+        for e in exam_trend():
+            print(f"{e['考试']}: 总分平均 {e['总分平均']} | 人数 {e['人数']} | "
+                  + " ".join(f"{s}{v['avg']}" for s, v in e["科目"].items()))
+    elif cmd == "reset":
+        reset()
+    elif cmd == "students":
+        con = connect()
+        for r in con.execute("SELECT sid,name,klass FROM students ORDER BY sid"):
+            print(*r)
+        con.close()
+    else:
+        print(__doc__)
