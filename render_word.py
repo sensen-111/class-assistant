@@ -812,7 +812,35 @@ if A.get("missing"):
         pass
 
 os.makedirs(os.path.dirname(DST) or ".", exist_ok=True)
-doc.save(DST)
+
+
+def _save_safe(doc, path):
+    """目标文件被 Word / WPS 打开时 doc.save 会 PermissionError。
+    这时先试着删掉旧文件再写；删不掉就另存为「（1）」，保证整个流程不中断。"""
+    try:
+        doc.save(path)
+        return path
+    except PermissionError:
+        try:
+            os.remove(path)
+            doc.save(path)
+            return path
+        except OSError:
+            pass
+        base, ext = os.path.splitext(path)
+        for i in range(1, 20):
+            alt = f"{base}（{i}）{ext}"
+            try:
+                doc.save(alt)
+                print(f"⚠️  {os.path.basename(path)} 正被其他程序打开，"
+                      f"本次已另存为 {os.path.basename(alt)}")
+                return alt
+            except PermissionError:
+                continue
+        raise
+
+
+DST = _save_safe(doc, DST)
 
 
 def _clean_theme(path):
