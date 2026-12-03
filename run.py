@@ -1,4 +1,4 @@
-"""一键出全套（秒出）：成绩表 -> Word老师版/学生版 + 长图班会版/家长群版
+"""一键出全套（秒出）：成绩表 -> Word老师版/学生版 + 长图家长群版
 
 命令行用法（给演示和发展用）：
   python run.py                                    # 全部产物
@@ -7,7 +7,8 @@
   python run.py --exams=第一次月考,期中            # 只分析指定考试
   python run.py --quiet                            # 不弹任何窗（自动化测试用）
 
-产物代号：report=老师版报告 student=学生版通报 poster=班会长图 parents=家长群长图
+产物代号：report=老师版报告 student=学生版通报 parents=家长群长图
+（班会版长图已于 2026-12-03 下线，`--only=poster` 仍可写，按家长群版处理）
 
 打包成 exe 后：双击先弹勾选框，选完点「生成」，出完成提示并自动打开「输出」文件夹。
 """
@@ -20,17 +21,15 @@ VERSION = "0.9"
 FROZEN = getattr(sys, "frozen", False)
 
 # 产物代号：命令行 --only 与 GUI 勾选框共用这一套
-ONLY_KEYS = ("report", "student", "poster", "parents")
+ONLY_KEYS = ("report", "student", "parents")
 ONLY_LABELS = {
     "report": "分析报告（老师版）",
     "student": "学生版通报",
-    "poster": "班会战报长图",
     "parents": "家长群简报",
 }
 ONLY_FILES = {
     "report": "班级分析报告.docx（老师版报告）",
     "student": "班级学习通报-学生版.docx（学生版通报）",
-    "poster": "班级战报.png（班会战报长图 1080x1920）",
     "parents": "班级简报-家长群.png（家长群简报 1080x1920）",
 }
 
@@ -162,8 +161,6 @@ TASKS = [
      ["输出/analysis.json", "输出/班级分析报告.docx"], {"AUDIENCE": "teacher"}),
     ("student", "Word 学生版", "render_word.py",
      ["输出/analysis.json", "输出/班级学习通报-学生版.docx"], {"AUDIENCE": "class"}),
-    ("poster", "长图 班会版", "render_poster.py",
-     ["输出/analysis.json", "输出/班级战报.png"], {"POSTER_SCOPE": "class"}),
     ("parents", "长图 家长群版", "render_poster.py",
      ["输出/analysis.json", "输出/班级简报-家长群.png"], {"POSTER_SCOPE": "parents"}),
 ]
@@ -200,11 +197,12 @@ def _parse_args():
             v = [x.strip().lower() for x in a.split("=", 1)[1].split(",") if x.strip()]
             if not v:
                 raise ArgError("--only 后面至少写一项\n可选：" + "、".join(ONLY_KEYS))
+            # 班会版长图已下线，老参数 --only=poster 按家长群版处理
+            v = ["parents" if x == "poster" else x for x in v]
             bad = [x for x in v if x not in ONLY_KEYS]
             if bad:
                 raise ArgError(
-                    "不认识的产物：" + "、".join(bad) + "\n可选：" + "、".join(ONLY_KEYS)
-                    + "\n（poster=班会长图，parents=家长群长图，别搞混）")
+                    "不认识的产物：" + "、".join(bad) + "\n可选：" + "、".join(ONLY_KEYS))
             only = [k for k in ONLY_KEYS if k in v]   # 按固定顺序去重
         elif a.startswith("--"):
             if a not in ("--quiet",):
@@ -355,7 +353,7 @@ def _ask_only():
     def go():
         picked = [k for k in ONLY_KEYS if vars_[k].get()]
         if not picked:
-            _msgbox("四项都没勾，至少选一项再点「生成」。", "还没选", 0x30)
+            _msgbox("三项都没勾，至少选一项再点「生成」。", "还没选", 0x30)
             return
         out["v"] = picked
         root.destroy()

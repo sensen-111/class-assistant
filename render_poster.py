@@ -1,4 +1,4 @@
-"""班级战报长图（Pillow 绘制，纯本地，无浏览器依赖）
+"""班级长图（Pillow 绘制，纯本地，无浏览器依赖）。默认只出家长群版，班会版已下线。
 
 用法：python3 render_poster.py [analysis.json] [输出png]
 产物：1080x1920 竖图，适合发班级群 / 做壁纸
@@ -84,7 +84,20 @@ def center(text, y, size, color=WHITE, bold=False):
 d.rounded_rectangle([64, 84, 64 + 168, 84 + 52], radius=26, fill=(255, 255, 255, 26))
 d.text((88, 96), "班级战报" if SCOPE != "parents" else "班级简报", font=F(26), fill=CYAN)
 center(meta["班级"], 190, 62)
-center(f"{last} · " + ("学期数据分析" if SCOPE != "parents" else "班级学习情况"), 274, 34, SUB)
+def _cover_sub():
+    tail = " · " + ("学期数据分析" if SCOPE != "parents" else "班级学习情况")
+    if len(exams) <= 1:
+        return f"{last}" + tail
+    if len(exams) <= 4:
+        return " › ".join(exams) + tail          # 四场以内直接把场次列全
+    return f"{first} › {last}（共 {len(exams)} 场）" + tail
+
+
+_sub = _cover_sub()
+_fs = 34
+while _fs > 20 and d.textbbox((0, 0), _sub, font=F(_fs))[2] > W - 120:
+    _fs -= 2                                      # 太长就缩字号，别出画面
+center(_sub, 274, _fs, SUB)
 
 # 分隔线
 d.line([(64, 340), (W - 64, 340)], fill=(255, 255, 255, 40), width=2)
@@ -157,7 +170,10 @@ ty = yy + 60
 d.text((64, ty), "本学期走势", font=F(34), fill=WHITE)
 trend = [(e, A["exam_stats"][e]["总分平均"]) for e in exams]
 if len(trend) > 1:
-    xs = [200 + i * 300 for i in range(len(trend))]
+    # 均分画布宽度并留边距：以前是 200 + i*300，4 个点时最后一个落在 x=1100（画布只有 1080）
+    left, right = 150, W - 150
+    step = (right - left) / (len(trend) - 1)
+    xs = [left + i * step for i in range(len(trend))]
     lo = min(v for _, v in trend) - 6
     hi = max(v for _, v in trend) + 6
     for i in range(len(trend) - 1):
@@ -169,8 +185,11 @@ if len(trend) > 1:
         d.ellipse([xs[i] - 12, yv - 12, xs[i] + 12, yv + 12], fill=ACCENT)
         b = d.textbbox((0, 0), f"{v}", font=F(24))
         d.text((xs[i] - (b[2] - b[0]) / 2, yv - 52), f"{v}", font=F(24), fill=WHITE)
-        b2 = d.textbbox((0, 0), name, font=F(18))
-        d.text((xs[i] - (b2[2] - b2[0]) / 2, ty + 176), name, font=F(18), fill=SUB)
+        fs = 18
+        while fs > 12 and d.textbbox((0, 0), name, font=F(fs))[2] > step - 8:
+            fs -= 2                      # 名字太长就缩字号，别压到相邻标签
+        b2 = d.textbbox((0, 0), name, font=F(fs))
+        d.text((xs[i] - (b2[2] - b2[0]) / 2, ty + 176), name, font=F(fs), fill=SUB)
 
 # ---------- 底部 ----------
 d.line([(64, H - 150), (W - 64, H - 150)], fill=(255, 255, 255, 34), width=2)

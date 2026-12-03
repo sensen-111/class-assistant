@@ -181,6 +181,18 @@ for sid in sids:
         if delta_s:
             bs = max(delta_s, key=lambda k: delta_s[k])
             row["提分科目"] = bs if delta_s[bs] > 0 else ""
+    # 连续下滑场数 + 上一场考试名（用户要"是哪个上次"说清楚）
+    _prev = exams[-2] if len(exams) > 1 else None
+    if _prev:
+        d_prev = ranks[_prev][sid] - ranks[last][sid]
+        k = 0
+        for _i in range(len(exams) - 1, 0, -1):
+            if ranks[exams[_i - 1]][sid] - ranks[exams[_i]][sid] < 0:
+                k += 1
+            else:
+                break
+        row["上一场"] = _prev
+        row["连续下滑"] = k
     students.append(row)
 
 improved = sorted(students, key=lambda x: -x["变化"])[:8]

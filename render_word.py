@@ -195,17 +195,19 @@ def heading(text):
     p = doc.add_paragraph()
     p.paragraph_format.space_before = Pt(14)
     p.paragraph_format.space_after = Pt(6)
-    pPr0 = p._p.get_or_add_pPr()
-    shd = OxmlElement("w:shd")
-    shd.set(qn("w:fill"), NAVY)
-    pPr0.append(shd)
-    p.paragraph_format.left_indent = Cm(0)          # 和表格/正文左对齐，别再往外顶
+    p.paragraph_format.left_indent = Cm(0)
+    p.paragraph_format.space_before = Pt(16)
     p.paragraph_format.keep_with_next = True         # 标题不要孤零零留在页底
+    # 深蓝粗体 + 左侧短竖条，不用整条色块（色块宽度和表格对不齐，观感割裂）
+    bar = p.add_run("▎")
+    bar.bold = True
+    bar.font.size = Pt(13.5)
+    bar.font.color.rgb = RGBColor.from_string(NAVY)
     for t in (f"{num} ", text):
         r = p.add_run(t)
         r.bold = True
-        r.font.size = Pt(12.5)
-        r.font.color.rgb = RGBColor.from_string("FFFFFF")
+        r.font.size = Pt(13.5)
+        r.font.color.rgb = RGBColor.from_string(NAVY)
     return p
 
 
@@ -313,7 +315,10 @@ from docx.enum.section import WD_SECTION
 
 title = "班级学习情况通报" if CLASSONLY else "班级学业分析报告"
 COVER = f"输出/cover_{'class' if CLASSONLY else 'teacher'}.png"
-cover.make(COVER, title, meta["班级"], A["对比区间"], f"生成于 {meta['生成']}",
+_exams = meta.get("考试") or []
+_cover_sub = (" › ".join(_exams) if 1 < len(_exams) <= 4
+              else (f"{_exams[0]} → {_exams[-1]}（共 {len(_exams)} 场）" if len(_exams) > 4 else A["对比区间"]))
+cover.make(COVER, title, meta["班级"], _cover_sub, f"生成于 {meta['生成']}",
            note="班级内部材料 · 请勿外传" if not CLASSONLY else "班级内部材料")
 sec.paragraph_format if False else None
 for m in ("top_margin", "bottom_margin", "left_margin", "right_margin"):
@@ -446,9 +451,16 @@ if not CLASSONLY:
         return pb
 
     if down:
-        # 口径：说「较上次退后 N 名」，并把基准考试名写出来（用户 2026-12-01 拍板）
+        # 口径：把"上次"具体到哪一场（用户 2026-12-03：读者不知道"上次"指哪次）
         _base = exams[-2] if len(exams) >= 2 else exams[-1]
-        names = "、".join(f"{x['姓名']}（较上次退后 {-x['较上次']} 名）" for x in down)
+        def _who(x):
+            k = x.get("连续下滑") or 0
+            if k >= 2:
+                return f"{x['姓名']}（连续 {k} 场下滑，本场又退 {-x['较上次']} 名）"
+            return f"{x['姓名']}（较上一场「{_base}」退后 {-x['较上次']} 名）"
+        names = "、".join(_who(x) for x in down)
+        if len(exams) >= 3:
+            names = f"这 {len(exams)} 场里，" + names   # 报告分析了几场就说几场（用户 2026-12-03）
         _talk = lang_lines("行动清单", "谈心")
         _line = (_talk[n % len(_talk)] if _talk else
                  "{名单}这几位同学最近下降明显，建议先聊聊近况。")
@@ -485,17 +497,17 @@ if not CLASSONLY:
 
 
 # ---------------- 一句话结论 ----------------
+# 总结只讲"这次 + 科目强弱"，整体升降交给第一张（用户 2026-12-03：别重复）
+_n_exam = len(meta.get("考试") or [])
 prev_avg = A["exam_stats"][exams[-2]]["总分平均"] if len(exams) > 1 else None
-trend = ""
-if prev_avg:
-    diff = ls["总分平均"] - prev_avg
-    trend = f"，比上一次{'上升' if diff >= 0 else '下降'} {abs(diff):.1f} 分"
 para("小助手本次总结", size=12, bold=True, color=ACCENT, space_before=6, space_after=2)
 if CLASSONLY:
-    para(f"这次大家总分平均 {ls['总分平均']} 分{trend}；{best} 是全班最强的一科（及格率 {ss[best]['及格率']}%），"
+    para(f"这次大家总分平均 {ls['总分平均']} 分；{best} 是全班最强的一科（及格率 {ss[best]['及格率']}%），"
          f"{worst} 还有不小空间，我们一起把它拉上来。", size=11, bold=True)
 else:
-    para(f"本次 {last} 班级总分平均 {ls['总分平均']} 分{trend}；{best} 表现最好（平均 {ss[best]['平均分']} 分），"
+    _see = f"（这 {_n_exam} 场的整体升降见第一章）" if _n_exam >= 2 else ""
+    para(f"本次 {last} 班级总分平均 {ls['总分平均']} 分{_see}；"
+         f"{best} 表现最好（平均 {ss[best]['平均分']} 分），"
          f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。",
          size=11, bold=True)
 para(persona(PERSONA, "summary", best=best, worst=worst), size=12, bold=True, color=ACCENT)
@@ -542,7 +554,7 @@ if not CLASSONLY and len(A.get("trend", [])) > 1:
         rows.append([t["考试"], t["总分平均"], diff])
     table(["考试", "总分平均", "较上一场"], rows, widths=[5.0, 4.0, 4.0], font_size=9)
     if A.get("趋势结论"):
-        para(A["趋势结论"], size=11, bold=True, space_before=6)
+        para(A["趋势结论"], size=11, bold=True, color=ACCENT, space_before=6)
     if len(tr) >= 3:
         best_exam = max(tr, key=lambda x: x["总分平均"])
         worst_exam = min(tr, key=lambda x: x["总分平均"])

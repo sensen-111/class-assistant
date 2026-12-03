@@ -1,4 +1,4 @@
-"""一键出全套（秒出）：成绩表 -> Word老师版/学生版 + 长图班会版/家长群版
+"""一键出全套（秒出）：成绩表 -> Word老师版/学生版 + 长图家长群版
 用法：python3 run.py [成绩.csv]
 """
 import os
@@ -69,7 +69,6 @@ STEPS = [
     ("计算 analysis.json", [sys.executable, "compute.py", SRC, "输出/analysis.json"] + EXTRA),
     ("Word 老师版", [sys.executable, "render_word.py"]),
     ("Word 学生版", [sys.executable, "render_word.py", "输出/analysis.json", "输出/班级学习通报-学生版.docx"]),
-    ("长图 班会版", [sys.executable, "render_poster.py"]),
     ("长图 家长群版", [sys.executable, "render_poster.py", "输出/analysis.json", "输出/班级简报-家长群.png"]),
 ]
 
@@ -83,10 +82,8 @@ for i, (name, cmd) in enumerate(STEPS, 1):
         tag = ("report",)
     elif "学生版" in name:
         tag = ("student",)
-    elif "班会版" in name:
-        tag = ("poster", "poster_class")
     elif "家长群版" in name:
-        tag = ("parents", "poster_parents")
+        tag = ("parents", "poster_parents", "poster")
     if tag and not want(*tag):
         print(f"⏭  跳过 {name}")
         continue

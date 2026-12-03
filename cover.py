@@ -20,7 +20,8 @@ def F(size):
 
 
 def plain(t):
-    return re.sub(r"[^\u4e00-\u9fa5A-Za-z0-9，。！？、：；\-—·（）\s]", "", t).strip()
+    # 允许 → › 这类分隔符，否则副标题里的场次箭头会被吞掉
+    return re.sub(r"[^\u4e00-\u9fa5A-Za-z0-9，。！？、：；\-—·（）→›\s]", "", t).strip()
 
 
 def make(path, title, klass, sub, date, note="内部材料 · 请勿外传"):

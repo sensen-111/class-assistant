@@ -24,7 +24,7 @@ run.bat       ← 双击入口
 |---|---|
 | 分析报告（老师版） | `--only=report` |
 | 学生版通报 | `--only=student` |
-| 班会战报长图 | `--only=poster` |
+| ~~班会战报长图~~ | ~~`--only=poster`~~（2026-12-03 下线，`poster` 现在等同 `parents`） |
 | 家长群简报 | `--only=parents` |
 | 多选用逗号 | `--only=report,poster` |
 
