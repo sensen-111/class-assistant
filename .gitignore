@@ -24,6 +24,7 @@ data/*.db
 当面演示清单.md
 给阿木-*.md
 给阿木-*.zip
+说明-*.md
 
 # 系统垃圾
 .DS_Store
