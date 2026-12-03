@@ -60,6 +60,28 @@ subjects = meta["科目"]
 best = max(ss, key=lambda s: ss[s]["平均分"])
 worst = min(ss, key=lambda s: ss[s]["平均分"])
 
+# ---- 多场（≥2 场）专用：趋势口径；单场走原来的单次口径，一个字不改 ----
+_TREND = A.get("trend") or []
+_N = len(_TREND)
+_MULTI = _N >= 2
+_NC = "这两次" if _N == 2 else "这几次"          # 两次说「这两次」，三次及以上说「这几次」
+_gap = round(_TREND[-1]["总分平均"] - _TREND[0]["总分平均"], 1) if _MULTI else 0.0
+if _MULTI:
+    _dir = "上升" if _gap >= 5 else ("下降" if _gap <= -5 else "基本持平")
+    _feel = {"上升": "同学们最近很努力哦", "下降": "得一起找找原因啦",
+             "基本持平": "波动不大，节奏挺稳"}[_dir]
+    _span = (f"{_TREND[0]['考试']} {_TREND[0]['总分平均']} 分 → "
+             f"{_TREND[-1]['考试']} {_TREND[-1]['总分平均']} 分（{_gap:+.1f} 分）")
+    # 各科从头到尾的变化，用来给总结找证据
+    _subj_gain = []
+    for _s in subjects:
+        _a = (_TREND[0].get("各科") or {}).get(_s)
+        _b = (_TREND[-1].get("各科") or {}).get(_s)
+        if _a is not None and _b is not None:
+            _subj_gain.append((_b - _a, _s, _a, _b))
+    _subj_gain.sort(reverse=True)
+    _subj_gain_map = {_s: _g for _g, _s, _a, _b in _subj_gain}
+
 CANDIDATES = ["Microsoft YaHei", "微软雅黑", "WenQuanYi Micro Hei", "Noto Sans CJK SC",
               "SimHei", "Source Han Sans SC", "PingFang SC"]
 have = {f.name for f in font_manager.fontManager.ttflist}
@@ -101,6 +123,58 @@ def chart_subjects():
     fig.tight_layout()
     p = f"{CHART_DIR}/subjects.png"
     fig.savefig(p)
+    plt.close(fig)
+    return p
+
+
+def chart_subject_trend():
+    """多场：各科平均分的折线趋势图（只有这张图用折线，其他图不动）"""
+    tr = A["trend"]
+    hit = cached(f"{CHART_DIR}/subject_trend.png", json.dumps(tr, sort_keys=True))
+    if hit:
+        return hit
+    xs = [t["考试"] for t in tr]
+    palette = ["#" + NAVY, "#C00000", "#C9A227", "#2E75B6", "#548235",
+               "#7030A0", "#ED7D31", "#808080"]
+    fig, ax = plt.subplots(figsize=(7.2, 3.4), dpi=200)
+    _ends = []            # 末端标注，稍后统一错开，别叠成一团
+    for i, s in enumerate(subjects):
+        ys = [(t.get("各科") or {}).get(s) for t in tr]
+        if any(y is None for y in ys):
+            continue
+        c = palette[i % len(palette)]
+        ax.plot(range(len(xs)), ys, marker="o", ms=5, lw=2.0, color=c,
+                label=s, zorder=3)
+        _ends.append([ys[-1], c, f"{ys[-1]}"])
+    if _ends:
+        _ends.sort(key=lambda e: e[0])
+        _gap_min = (max(e[0] for e in _ends) - min(e[0] for e in _ends)) or 1
+        _step = max(1.6, _gap_min / max(len(_ends) - 1, 1) * 0.42)
+        for k in range(1, len(_ends)):
+            if _ends[k][0] - _ends[k - 1][0] < _step:
+                _ends[k][0] = _ends[k - 1][0] + _step
+        for y, c, txt in _ends:
+            ax.text(len(xs) - 1 + 0.10, y, txt, fontsize=8, color=c,
+                    va="center", fontweight="bold")
+    ax.axhline(60, color=GOLD, ls="--", lw=1.1, zorder=2)
+    ax.set_xticks(range(len(xs)))
+    ax.set_xticklabels(xs, fontsize=9)
+    _ys = [y for s in subjects for y in [(t.get("各科") or {}).get(s) for t in tr] if y is not None]
+    _lo = max(0, int(min(_ys + [60]) // 10 * 10) - 5) if _ys else 40
+    _hi = min(110, int(max(_ys + [80]) // 10 * 10) + 10)
+    ax.set_ylim(_lo, _hi)
+    ax.set_ylabel("平均分")
+    ax.set_title(f"各科平均分走势（{xs[0]} → {xs[-1]}，虚线为及格线 60）",
+                 fontsize=12, color="#" + NAVY, fontweight="bold", pad=12)
+    ax.grid(axis="y", ls=":", color=GRID, zorder=0)
+    ax.tick_params(colors=INK, labelsize=9)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    ax.legend(loc="lower right", fontsize=8, ncol=len(subjects), frameon=False,
+              bbox_to_anchor=(1.0, -0.30))
+    fig.tight_layout()
+    p = f"{CHART_DIR}/subject_trend.png"
+    fig.savefig(p, bbox_inches="tight")
     plt.close(fig)
     return p
 
@@ -420,7 +494,24 @@ _n_exam = len(meta.get("考试") or [])
 prev_avg = A["exam_stats"][exams[-2]]["总分平均"] if len(exams) > 1 else None
 para("小助手本次总结", size=12, bold=True, color=ACCENT, space_before=6, space_after=2)
 _trend = (A.get("趋势结论") or "").rstrip("。")          # 多场时直接用整体走势的结论
-if _n_exam >= 2 and _trend:
+if _MULTI:
+    # 多场：只讲整体趋势 + 拿数字当证据（用户 2026-12-03：四场一起拖进来，就该看趋势）
+    para(f"老师，{_NC}考试咱们班平均分整体趋势{_dir}啦：{_span}，{_feel}。", size=11, bold=True)
+    _ev = []
+    if _subj_gain:
+        _g0, _s0, _a0, _b0 = _subj_gain[0]
+        if _g0 >= 1:
+            _ev.append(f"{_s0}成绩进步最明显，平均分从 {_a0} 涨到 {_b0}（{_g0:+.1f} 分）")
+        else:
+            _ev.append(f"{_s0} 是最稳的一科，平均分一直保持在 {_b0} 分")
+        _g1, _s1, _a1, _b1 = _subj_gain[-1]
+        _ev.append(f"{_s1}相对还有空间（{_a1} → {_b1}，{_g1:+.1f} 分）")
+    _spread = f"{_TREND[0]['总分平均']}、{'、'.join(str(t['总分平均']) for t in _TREND[1:])}"
+    if _ev:
+        para(f"{'；'.join(_ev)}。{_NC}的单场总分平均依次是 {_spread} 分。", size=10.5)
+    else:
+        para(f"{_NC}的单场总分平均依次是 {_spread} 分。", size=10.5)
+elif _n_exam >= 2 and _trend:
     _tail = (f"；{best} 表现最好（平均 {ss[best]['平均分']} 分），"
              f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。")
     para(f"{_trend}{_tail}", size=11, bold=True)
@@ -429,8 +520,13 @@ else:
          f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。",
          size=11, bold=True)
 if CLASSONLY:
-    para(f"这次大家总分平均 {ls['总分平均']} 分，{best} 是全班最强的一科（及格率 {ss[best]['及格率']}%），"
-         f"{worst} 还有不小空间，我们一起把它拉上来。", size=10, color=GRAY)
+    if _MULTI:
+        para(f"{_NC}大家的总分平均从 {_TREND[0]['总分平均']} 分{('涨到' if _gap >= 0 else '降到')} "
+             f"{_TREND[-1]['总分平均']} 分，{best} 是全班最强的一科（及格率 {ss[best]['及格率']}%），"
+             f"{worst} 还有不小空间，我们一起把它拉上来。", size=10, color=GRAY)
+    else:
+        para(f"这次大家总分平均 {ls['总分平均']} 分，{best} 是全班最强的一科（及格率 {ss[best]['及格率']}%），"
+             f"{worst} 还有不小空间，我们一起把它拉上来。", size=10, color=GRAY)
 para(persona(PERSONA, "summary", best=best, worst=worst), size=12, bold=True, color=ACCENT)
 
 # ---------------- 第一页：今天先做这三件事（仅老师版） ----------------
@@ -573,19 +669,51 @@ if not CLASSONLY:
     table(["项目", "内容"], rows, widths=[4.0, 12.0])
 
 # ---------------- 二、各科表现 ----------------
-heading("各科表现")
-doc.add_picture(chart_subjects(), width=Cm(16.0))
-table(["科目", "平均分", "及格率", "最高", "最低", "有效人数"],
-      [[s, ss[s]["平均分"], f"{ss[s]['及格率']}%", ss[s]["最高"], ss[s]["最低"], ss[s]["人数"]]
-       for s in subjects], widths=[3.4, 2.4, 2.4, 2.0, 2.0, 2.4])
-if CLASSONLY:
-    para(f"{best} 是这次表现最亮的一科，及格率 {ss[best]['及格率']}%，平均 {ss[best]['平均分']} 分。", size=10)
+if _MULTI:
+    heading(f"{_NC}考试各科表现")
+    doc.add_picture(chart_subject_trend(), width=Cm(16.0))
+    # 每科从头到尾的变化，放到表里当证据
+    table(["科目", "首次平均", "最近平均", "变化", "最近及格率"],
+          [[s, _TREND[0]["各科"].get(s, "—"), _TREND[-1]["各科"].get(s, "—"),
+            (f"{_subj_gain_map[s]:+.1f}" if s in _subj_gain_map else "—"),
+            f"{ss[s]['及格率']}%"] for s in subjects],
+          widths=[3.4, 2.6, 2.6, 2.4, 2.6])
+    if _subj_gain:
+        _g0, _s0 = _subj_gain[0][0], _subj_gain[0][1]
+        _g1, _s1 = _subj_gain[-1][0], _subj_gain[-1][1]
+        if CLASSONLY:
+            para(f"{_NC}里{_s0}进步最明显（{_g0:+.1f} 分），{_s1}相对慢一些（{_g1:+.1f} 分），"
+                 f"大家一起把弱项补上就好。", size=10)
+        else:
+            para(f"看走势：{_s0}是{_NC}里进步最明显的一科（{_g0:+.1f} 分），"
+                 f"{_s1}相对偏慢（{_g1:+.1f} 分），可以作为下一阶段的重点。", size=10)
+else:
+    heading("各科表现")
+    doc.add_picture(chart_subjects(), width=Cm(16.0))
+    table(["科目", "平均分", "及格率", "最高", "最低", "有效人数"],
+          [[s, ss[s]["平均分"], f"{ss[s]['及格率']}%", ss[s]["最高"], ss[s]["最低"], ss[s]["人数"]]
+           for s in subjects], widths=[3.4, 2.4, 2.4, 2.0, 2.0, 2.4])
+    if CLASSONLY:
+        para(f"{best} 是这次表现最亮的一科，及格率 {ss[best]['及格率']}%，平均 {ss[best]['平均分']} 分。", size=10)
 
 # ---------------- 三、成绩分布 ----------------
-heading("成绩分布")
+heading("成绩分布与整体趋势" if _MULTI else "成绩分布")
 doc.add_picture(chart_dist(), width=Cm(16.0))
 peak = max(A["dist"], key=lambda x: x["人数"])
-if CLASSONLY:
+if _MULTI:
+    # 多场：文字讲整体趋势（图仍是最近这一场的分布，用户 2026-12-03 选定做法 A）
+    _updown = "上升" if _gap >= 5 else ("下降" if _gap <= -5 else "基本持平")
+    para(f"图中是最近一场（{last}）的总分分布，大多数同学集中在 {peak['区间']} 分段"
+         f"（{peak['人数']} 人）；{_NC}整体{_updown}（{_gap:+.1f} 分）。", size=10.5)
+    if CLASSONLY:
+        tip(f"{_NC}大家整体{'在往上走' if _gap >= 5 else ('有点回落，别急，一起找找原因' if _gap <= -5 else '很稳')}，"
+            f"最近这场 {peak['区间']} 段人最多（{peak['人数']} 人），这一段往前一步就能拉开。")
+    else:
+        tip(f"从 {_TREND[0]['考试']} 的 {_TREND[0]['总分平均']} 分到 {_TREND[-1]['考试']} 的 "
+            f"{_TREND[-1]['总分平均']} 分，{_NC}整体{_updown}（{_gap:+.1f} 分）；"
+            f"最近一场峰值在 {peak['区间']} 段（{peak['人数']} 人），"
+            f"建议顺着这个趋势，把这一段的同学再往上推一档。")
+elif CLASSONLY:
     tip(f"大多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），"
         f"这一段往前一步就能拉开；也有一部分同学这次没发挥好，我们一起拉一把。")
 else:
@@ -727,7 +855,9 @@ else:
 
 # ③ 趋势
 if A.get("趋势结论"):
-    _sugg.append(A["趋势结论"] + " 建议结合这两次的卷面难度一起看，别只看分数涨跌。")
+    _sugg.append(A["趋势结论"] +
+                 (f" 建议把这{_N}场的卷面难度一起看，别只盯着分数涨跌。"
+                  if _MULTI else " 建议结合这两次的卷面难度一起看，别只看分数涨跌。"))
 
 # ④ 缺考
 if meta["缺考记录数"]:
