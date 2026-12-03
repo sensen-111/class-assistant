@@ -19,12 +19,18 @@ dst = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith("--") else
 
 # --last N   只分析最近 N 场考试（默认全部）
 # --exams A,B  只分析指定考试（按给的名字）
-only_last, only_names = None, None
+# --order A,B  手动指定考试先后（默认按文件名自然排序）
+# --max N      最多分析 N 场（多了只留最近 N 场）
+only_last, only_names, order_names, max_n = None, None, None, None
 for a in sys.argv[1:]:
     if a.startswith("--last="):
         only_last = int(a.split("=", 1)[1])
     elif a.startswith("--exams="):
         only_names = [x.strip() for x in a.split("=", 1)[1].split(",") if x.strip()]
+    elif a.startswith("--order="):
+        order_names = [x.strip() for x in a.split("=", 1)[1].split(",") if x.strip()]
+    elif a.startswith("--max="):
+        max_n = int(a.split("=", 1)[1])
 
 from loader import load_many, load_rows, scan_dir
 
@@ -65,6 +71,29 @@ if only_names:
     exams = [e for e in exams if e in only_names]
 elif only_last:
     exams = exams[-only_last:]
+
+# --order：老师手动指定先后（GUI 里拖动/上移下移后传进来）
+if order_names:
+    unknown = [n for n in order_names if n not in exams]
+    if unknown:
+        raise SystemExit("--order 里这些考试名找不到：" + "、".join(unknown) +
+                         "\n可选的考试：" + "、".join(exams))
+    # 只调整 order 里点到的这几场，没点到的按原来的相对位置跟在后面
+    picked = [e for e in order_names if e in exams]
+    exams = picked + [e for e in exams if e not in picked]
+
+# --max：一次最多分析几场（默认 4 场；超了只留最近的几场并提醒）
+MAX_EXAMS = 4
+if max_n and len(exams) > max_n:
+    print(f"⚠️  这次放进来 {len(exams)} 场考试，最多一次分析 {max_n} 场，只用了最近的 {max_n} 场："
+          + "、".join(exams[-max_n:]))
+    exams = exams[-max_n:]
+elif not only_names and not only_last and len(exams) > MAX_EXAMS:
+    print(f"⚠️  这次放进来 {len(exams)} 场考试，一次最多分析 {MAX_EXAMS} 场，"
+          f"默认只用了最近的 {MAX_EXAMS} 场："
+          + "、".join(exams[-MAX_EXAMS:])
+          + "\n    想换场次的话，用 --exams=考试名,考试名 指定，或者只放想分析的几个文件。")
+    exams = exams[-MAX_EXAMS:]
 
 info, data, missing = {}, defaultdict(dict), []
 for r in rows:
@@ -167,6 +196,8 @@ for sid in sids:
         "名次": ranks[last][sid], "总分": totals[last][sid],
         "首次名次": r_first, "变化": ch,
         "各科": data[last][sid],
+        # 每场考试的总分（附表要把「每次考试的具体分数」都列出来）
+        "各场总分": {e: (totals[e].get(sid) if sid in data[e] else None) for e in exams},
     }
     if prev:
         row["上次名次"] = ranks[prev][sid]

@@ -1024,18 +1024,36 @@ if not CLASSONLY:
         else:
             para("本次无缺考记录。")
     else:
-        subhead("总分排名与升降（完整各科分数见名册，此处只列名次）")
+        subhead("总分排名与升降（每次考试的分数都列出来，升降是跟上一场比）")
         rows = []
-        single = len(meta.get("考试") or []) < 2      # 单场没有「较首次」可言
-        for st in A["students"]:
-            ch = st["变化"]
-            tag = f"↑{ch}" if ch > 0 else (f"↓{-ch}" if ch < 0 else "—")
-            rows.append([st["名次"], st["姓名"], st["总分"]] + ([] if single else [tag]))
+        single = len(meta.get("考试") or []) < 2      # 单场没有「较上次」可言
+        exam_list = list(meta.get("考试") or [])
         if single:
+            for st in A["students"]:
+                rows.append([st["名次"], st["姓名"], st["总分"]])
             table(["名次", "姓名", "总分"], rows, widths=[2.4, 6.4, 4.4], font_size=9)
         else:
-            table(["名次", "姓名", "总分", "较首次"], rows,
-                  widths=[2.4, 5.0, 3.6, 3.2], font_size=9)
+            # 多场：每场一列，最后一列是「较上次」名次升降
+            for st in A["students"]:
+                each = st.get("各场总分") or {}
+                up = st.get("较上次")
+                if up is None:
+                    tag = "—"
+                elif up > 0:
+                    tag = f"↑{up}"
+                elif up < 0:
+                    tag = f"↓{-up}"
+                else:
+                    tag = "—"
+                rows.append([st["名次"], st["姓名"]]
+                            + [("" if each.get(e) is None else f"{each[e]:g}") for e in exam_list]
+                            + [tag])
+            n_e = len(exam_list)
+            # 姓名要窄一点，各场分数等分剩下的宽度
+            name_w = 3.6 if n_e >= 4 else 4.2
+            each_w = round((16.0 - 1.7 - name_w - 2.0) / max(n_e, 1), 2)
+            table(["名次", "姓名"] + exam_list + ["较上次"],
+                  rows, widths=[1.7, name_w] + [each_w] * n_e + [2.0], font_size=8.5)
 
         subhead("偏科提醒")
         if A["weak"]:

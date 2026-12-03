@@ -168,13 +168,46 @@ TASKS = [
 # --quiet：不弹任何窗、不自动开文件夹（给自动化测试和批处理用）
 QUIET = "--quiet" in sys.argv[1:] or os.environ.get("CLASSDASH_QUIET") == "1"
 
+# 一次最多分析几场考试（多了老师也看不过来，报告会糊成一片）
+MAX_EXAMS = 4
+
+
+def _scan_exams(src):
+    """扫描数据源里出现的考试名（按自然排序去重）；读不了就返回空列表"""
+    try:
+        import loader
+        old = os.environ.get("DSH_NOWARN")
+        os.environ["DSH_NOWARN"] = "1"        # 只是探一下场次，别把重名警告提前打出来
+        try:
+            if os.path.isdir(src):
+                files = loader.scan_dir(src)
+                if not files:
+                    return []
+                rows = loader.load_many(files)
+            else:
+                rows = loader.load_rows(src)
+        finally:
+            if old is None:
+                os.environ.pop("DSH_NOWARN", None)
+            else:
+                os.environ["DSH_NOWARN"] = old
+    except Exception:
+        return []
+    names, seen = [], set()
+    for r in rows:
+        e = (r.get("考试") or "").strip()
+        if e and e not in seen:
+            seen.add(e)
+            names.append(e)
+    return names
+
 
 class ArgError(Exception):
     """给老师看的参数错误（不用堆栈，直接弹窗说明）"""
 
 
 def _parse_args():
-    """解析 --last / --exams / --only / --compare
+    """解析 --last / --exams / --only / --compare / --order / --max
     返回 (only 列表或 None, compute 的附加参数, 是否对比模式)"""
     only, extra = None, []
     last_v, exams_v = None, None
@@ -193,6 +226,16 @@ def _parse_args():
             if not v:
                 raise ArgError("--exams 后面要写考试名字，比如 --exams=第一次月考,期中")
             exams_v = v
+        elif a.startswith("--order="):
+            v = [x.strip() for x in a.split("=", 1)[1].split(",") if x.strip()]
+            if not v:
+                raise ArgError("--order 后面要写考试名字，比如 --order=期中,第一次月考")
+            extra.append("--order=" + ",".join(v))
+        elif a.startswith("--max="):
+            v = a.split("=", 1)[1].strip()
+            if not v.isdigit() or int(v) <= 0:
+                raise ArgError(f"--max 要写正整数，比如 --max=4\n现在写的是：{v}")
+            extra.append(f"--max={int(v)}")
         elif a.startswith("--only="):
             v = [x.strip().lower() for x in a.split("=", 1)[1].split(",") if x.strip()]
             if not v:
@@ -282,7 +325,8 @@ def _ui(icon_char, title_text, body, buttons=("好",)):
 
 
 def _ask_only():
-    """启动勾选框，返回 (选中的代号列表, 数据文件夹或 None)；点「取消」返回 (None, None)"""
+    """启动勾选框，返回 (选中的代号列表, 数据文件夹或 None, 手动排序后的考试列表或 None)；
+    点「取消」返回 (None, None, None)"""
     import tkinter as tk
 
     root = tk.Tk()
@@ -322,7 +366,12 @@ def _ask_only():
     def _src_text():
         if src_v["v"]:
             return os.path.basename(src_v["v"]) or src_v["v"]
-        if os.path.isdir(os.path.join(_HERE, "原始数据")) and os.listdir(os.path.join(_HERE, "原始数据")):
+        _d = os.path.join(_HERE, "原始数据")
+        _fake = os.path.join(_HERE, "data", "fake_scores.csv")
+        if SRC and os.path.exists(SRC) and os.path.abspath(SRC) != os.path.abspath(_fake):
+            b = os.path.basename(SRC.rstrip("\\/")) or SRC
+            return (b + "（默认）") if os.path.abspath(SRC) == os.path.abspath(_d) else (b + "（命令行指定）")
+        if os.path.isdir(_d) and os.listdir(_d):
             return "原始数据（默认）"
         return "示例数据 data\\fake_scores.csv"
 
@@ -339,6 +388,10 @@ def _ask_only():
         if d:
             src_v["v"] = d
             _src_text_refresh()
+            try:
+                _load_exams()
+            except Exception:
+                pass
 
     src_btn.bind("<Button-1>", lambda _e: pick_src())
     tk.Button(src_box, text="选择…", width=7, font=("Microsoft YaHei UI", 9),
@@ -346,16 +399,147 @@ def _ask_only():
               relief="flat", cursor="hand2", command=pick_src).pack(side="left", padx=(8, 0))
     _src_text_refresh()
 
+    # ---- 考试顺序：默认按文件名自然排序（一 中 三 末），不满意可以手动调 ----
+    ex_wrap = tk.Frame(wrap, bg="#ffffff")
+    ex_wrap.pack(fill="x", pady=(10, 0))
+    ex_state = {"all": [], "order": [], "open": False}
+
+    ex_sum = tk.Label(ex_wrap, text="", font=("Microsoft YaHei UI", 9), bg="#ffffff",
+                      fg="#3b3f45", justify="left", anchor="w", wraplength=430)
+    ex_sum.pack(anchor="w")
+    ex_link = tk.Label(ex_wrap, text="", font=("Microsoft YaHei UI", 8, "underline"),
+                       bg="#ffffff", fg="#1a7f64", cursor="hand2", anchor="w")
+    ex_link.pack(anchor="w")
+    ex_note = tk.Label(ex_wrap, text="", font=("Microsoft YaHei UI", 8), bg="#ffffff",
+                       fg="#c2410c", justify="left", anchor="w", wraplength=430)
+    ex_note.pack(anchor="w")
+    # 考试可能很多，列表放进带滚动条的画布，固定最大高度，展开后不会顶出屏幕
+    ex_canvas = tk.Canvas(ex_wrap, bg="#ffffff", highlightthickness=0, height=0)
+    ex_scroll = tk.Scrollbar(ex_wrap, orient="vertical", command=ex_canvas.yview)
+    ex_canvas.configure(yscrollcommand=ex_scroll.set)
+    ex_list = tk.Frame(ex_canvas, bg="#ffffff")
+    ex_win = ex_canvas.create_window((0, 0), window=ex_list, anchor="nw")
+
+    def _list_conf(_e=None):
+        ex_canvas.configure(scrollregion=ex_canvas.bbox("all"))
+        need = ex_list.winfo_reqheight()
+        cap = 168
+        want = min(need, cap) if need else 0
+        ex_canvas.config(height=want)
+        if need > cap:
+            ex_scroll.pack(side="right", fill="y")
+            ex_canvas.pack(side="left", fill="x", expand=True)
+        else:
+            ex_scroll.pack_forget()
+            ex_canvas.pack(fill="x")
+
+    ex_list.bind("<Configure>", _list_conf)
+    ex_canvas.bind("<Configure>", lambda e: ex_canvas.itemconfig(ex_win, width=e.width))
+
+    def _default_src():
+        if src_v["v"]:
+            return src_v["v"]
+        # 命令行/拖拽给过文件夹，就以它为准，别退到示例数据
+        if SRC and os.path.exists(SRC):
+            return SRC
+        d = os.path.join(_HERE, "原始数据")
+        if os.path.isdir(d) and os.listdir(d):
+            return d
+        return os.path.join(_HERE, "data", "fake_scores.csv")
+
+    def _render_list():
+        for w in ex_list.winfo_children():
+            w.destroy()
+        order = ex_state["order"]
+        if not (ex_state["open"] and len(order) > 1):
+            return
+        for i, name in enumerate(order):
+            rowf = tk.Frame(ex_list, bg="#ffffff")
+            rowf.pack(fill="x", pady=1)
+            tk.Label(rowf, text=f"{i + 1}. {name}", font=("Microsoft YaHei UI", 9),
+                     bg="#ffffff", fg="#3b3f45", width=20, anchor="w").pack(side="left")
+            for txt, d in (("↑", -1), ("↓", 1)):
+                tk.Button(rowf, text=txt, width=2, font=("Microsoft YaHei UI", 8),
+                          bg="#f1f3f5", fg="#3b3f45", relief="flat", cursor="hand2",
+                          command=lambda i=i, d=d: _move(i, d)).pack(side="left", padx=(2, 0))
+
+    def _move(i, d):
+        j = i + d
+        o = ex_state["order"]
+        if 0 <= j < len(o):
+            o[i], o[j] = o[j], o[i]
+            _refresh_sum()
+
+    def _toggle():
+        ex_state["open"] = not ex_state["open"]
+        _refresh_sum()
+
+    def _recenter():
+        """展开/收起排序列表后窗口高度会变，重新量一次并居中，免得超出屏幕底部"""
+        root.update_idletasks()
+        w = max(root.winfo_reqwidth(), root.winfo_width())
+        h = root.winfo_reqheight()
+        x = max(0, (root.winfo_screenwidth() - w) // 2)
+        y = max(0, (root.winfo_screenheight() - h) // 3)
+        root.geometry(f"{w}x{h}+{x}+{y}")
+        root.minsize(w, h)
+
+    def _refresh_sum():
+        order = ex_state["order"]
+        if not order:
+            ex_sum.config(text="这次没读到成绩，先确认数据文件夹里放了 .xlsx / .csv")
+            ex_link.config(text="")
+            ex_note.config(text="")
+        elif len(order) == 1:
+            ex_sum.config(text=f"这次只有一场考试：{order[0]}")
+            ex_link.config(text="")
+            ex_note.config(text="")
+        else:
+            ex_sum.config(text="考试顺序：" + " → ".join(order))
+            ex_link.config(text="（收起）" if ex_state["open"]
+                           else "（默认顺序是按文件名排的，需要手动排序点这里）")
+            if len(order) > MAX_EXAMS:
+                ex_note.config(
+                    text=f"⚠ 这次读到 {len(order)} 场，一次最多分析 {MAX_EXAMS} 场，"
+                         f"会只算最后 {MAX_EXAMS} 场。想换就调顺序，或者只放想看的几个文件。")
+            else:
+                ex_note.config(text="")
+        _render_list()
+        _recenter()
+
+    def _load_exams():
+        names = _scan_exams(_default_src())
+        ex_state["all"] = names
+        ex_state["order"] = names[:]
+        ex_state["open"] = False
+        _refresh_sum()
+
+    ex_link.bind("<Button-1>", lambda _e: _toggle())
+
     bar = tk.Frame(wrap, bg="#ffffff")
     bar.pack(fill="x", pady=(14, 0))
-    out = {"v": None}
+    out = {"v": None, "order": None}
 
     def go():
         picked = [k for k in ONLY_KEYS if vars_[k].get()]
         if not picked:
             _msgbox("三项都没勾，至少选一项再点「生成」。", "还没选", 0x30)
             return
+        order = ex_state["order"]
+        if len(order) > MAX_EXAMS:
+            keep = order[-MAX_EXAMS:]
+            ok = _ui("⚠", "⚠ 考试太多了",
+                     f"这次读到 {len(order)} 场考试，一次最多分析 {MAX_EXAMS} 场。\n\n"
+                     f"将只分析最后 {MAX_EXAMS} 场：\n" + "\n".join("· " + k for k in keep) +
+                     f"\n\n想换哪几场，就把想要的调到后面；或者只放想看的几个文件。",
+                     buttons=("继续", "返回调整"))
+            if ok != 0:
+                return
+            order = keep
+        elif len(order) <= 1:
+            order = None
         out["v"] = picked
+        out["order"] = order
         root.destroy()
 
     def cancel():
@@ -370,6 +554,10 @@ def _ask_only():
               relief="flat", cursor="hand2", command=cancel).pack(side="right", padx=(0, 8))
 
     root.bind("<Return>", lambda _e: go())
+    try:
+        _load_exams()
+    except Exception:
+        pass
     root.update_idletasks()
     # 用内容需求尺寸显式定窗格：只给 +x+y 时，高 DPI 下常算矮一截，按钮会被裁掉
     w, h = root.winfo_reqwidth(), root.winfo_reqheight()
@@ -380,7 +568,7 @@ def _ask_only():
     root.attributes("-topmost", True)
     root.lift()
     root.mainloop()
-    return out["v"], src_v["v"]
+    return out["v"], src_v["v"], out["order"]
 
 
 def _read_analysis():
@@ -507,13 +695,14 @@ def main():
     # 勾选框：只有在 exe、非 --quiet、且命令行没显式给 --only 时才弹，
     # 保证命令行参数和 GUI 不互相干扰；GUI 的选择等价于 --only=...
     picked_src = None
+    picked_order = None
     if only is None:
         if FROZEN and not QUIET:
             try:
-                picked, picked_src = _ask_only()
+                picked, picked_src, picked_order = _ask_only()
             except Exception as ex:
                 print(f"[提示] 勾选框打不开（{ex}），按全选出图")
-                picked, picked_src = list(ONLY_KEYS), None
+                picked, picked_src, picked_order = list(ONLY_KEYS), None, None
             if picked is None:
                 print("用户点了取消，什么都没做。")
                 return 0
@@ -523,6 +712,9 @@ def main():
     # 老师在勾选框里选了文件夹，就以它为准（覆盖默认的「原始数据」）
     if picked_src:
         SRC = picked_src
+    if picked_order:
+        # 勾选框里手动排过序，等价于命令行 --order=...
+        extra = list(extra) + ["--order=" + ",".join(picked_order)]
     print(f"参数：--only={','.join(only)}" + (f" {' '.join(extra)}" if extra else ""))
 
     _boot_data()
@@ -542,6 +734,14 @@ def main():
     n = state.bump()
     print(f"这是第 {n} 次运行")
     t0 = time.time()
+
+    # 场次上限：命令行模式下也提醒一次（GUI 已在勾选框里拦过）
+    if not any(a.startswith(("--exams=", "--last=", "--max=")) for a in extra):
+        _all_exams = _scan_exams(SRC)
+        if len(_all_exams) > MAX_EXAMS:
+            print(f"⚠️  这次读到 {len(_all_exams)} 场考试，一次最多分析 {MAX_EXAMS} 场，"
+                  f"只分析最后 {MAX_EXAMS} 场：" + "、".join(_all_exams[-MAX_EXAMS:])
+                  + "\n    想换的话用 --exams=考试名,考试名 指定。")
 
     steps = [("db", "入库 SQLite", "db.py", ["import", SRC], {}),
              ("compute", "计算 analysis.json", "compute.py", [SRC, "输出/analysis.json"] + extra, {})]
