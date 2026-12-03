@@ -415,6 +415,24 @@ if not CLASSONLY:
             para(fill(_tpl[_n % len(_tpl)], 名单=_who, **_d),
                  size=10, color=GRAY, space_before=2, space_after=4)
 
+# ---------------- 小助手本次总结（放最前面，一眼看到） ----------------
+_n_exam = len(meta.get("考试") or [])
+prev_avg = A["exam_stats"][exams[-2]]["总分平均"] if len(exams) > 1 else None
+para("小助手本次总结", size=12, bold=True, color=ACCENT, space_before=6, space_after=2)
+_trend = (A.get("趋势结论") or "").rstrip("。")          # 多场时直接用整体走势的结论
+if _n_exam >= 2 and _trend:
+    _tail = (f"；{best} 表现最好（平均 {ss[best]['平均分']} 分），"
+             f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。")
+    para(f"{_trend}{_tail}", size=11, bold=True)
+else:
+    para(f"本次 {last} 班级总分平均 {ls['总分平均']} 分；{best} 表现最好（平均 {ss[best]['平均分']} 分），"
+         f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。",
+         size=11, bold=True)
+if CLASSONLY:
+    para(f"这次大家总分平均 {ls['总分平均']} 分，{best} 是全班最强的一科（及格率 {ss[best]['及格率']}%），"
+         f"{worst} 还有不小空间，我们一起把它拉上来。", size=10, color=GRAY)
+para(persona(PERSONA, "summary", best=best, worst=worst), size=12, bold=True, color=ACCENT)
+
 # ---------------- 第一页：今天先做这三件事（仅老师版） ----------------
 if not CLASSONLY:
     down = sorted([x for x in A["students"] if x.get("较上次", 0) <= -6], key=lambda x: x["较上次"])[:3]
@@ -496,21 +514,6 @@ if not CLASSONLY:
     block("③", "表扬名单 · 建议点名", _line3.format(名单="、".join(stars)))
 
 
-# ---------------- 一句话结论 ----------------
-# 总结只讲"这次 + 科目强弱"，整体升降交给第一张（用户 2026-12-03：别重复）
-_n_exam = len(meta.get("考试") or [])
-prev_avg = A["exam_stats"][exams[-2]]["总分平均"] if len(exams) > 1 else None
-para("小助手本次总结", size=12, bold=True, color=ACCENT, space_before=6, space_after=2)
-if CLASSONLY:
-    para(f"这次大家总分平均 {ls['总分平均']} 分；{best} 是全班最强的一科（及格率 {ss[best]['及格率']}%），"
-         f"{worst} 还有不小空间，我们一起把它拉上来。", size=11, bold=True)
-else:
-    _see = f"（这 {_n_exam} 场的整体升降见第一章）" if _n_exam >= 2 else ""
-    para(f"本次 {last} 班级总分平均 {ls['总分平均']} 分{_see}；"
-         f"{best} 表现最好（平均 {ss[best]['平均分']} 分），"
-         f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。",
-         size=11, bold=True)
-para(persona(PERSONA, "summary", best=best, worst=worst), size=12, bold=True, color=ACCENT)
 
 # ---------------- 关键数字卡片 ----------------
 def cards(items, cols=4):
@@ -553,8 +556,6 @@ if not CLASSONLY and len(A.get("trend", [])) > 1:
         diff = f"{t['总分平均'] - prev:+.1f}" if prev is not None else "—"
         rows.append([t["考试"], t["总分平均"], diff])
     table(["考试", "总分平均", "较上一场"], rows, widths=[5.0, 4.0, 4.0], font_size=9)
-    if A.get("趋势结论"):
-        para(A["趋势结论"], size=11, bold=True, color=ACCENT, space_before=6)
     if len(tr) >= 3:
         best_exam = max(tr, key=lambda x: x["总分平均"])
         worst_exam = min(tr, key=lambda x: x["总分平均"])
