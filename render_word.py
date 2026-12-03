@@ -370,14 +370,19 @@ def _cell_pad(cell, top=60, bottom=60):
     tcPr.insert_element_before(mar, "w:textDirection", "w:tcFitText", "w:vAlign", "w:hideMark")
 
 
-def _keep_together(t):
-    """整张表尽量不跨页：行内允许断字但禁止拆行，非末行与下一行同页。"""
+def _keep_together(t, max_rows=12):
+    """整张表尽量不跨页：行内允许断字但禁止拆行，非末行与下一行同页。
+
+    max_rows：只有「短表」才强调整表连续；像 52 行的排名附表本来就必然跨页，
+    若也要求整表连续，Word 只能把整张表推到下一页，前面留一大片空白。
+    """
     rows = t.rows
+    whole = len(rows) <= max_rows
     for i, row in enumerate(rows):
         trPr = row._tr.get_or_add_trPr()
         if trPr.find(qn("w:cantSplit")) is None:
             trPr.append(OxmlElement("w:cantSplit"))
-        if i < len(rows) - 1:
+        if whole and i < len(rows) - 1:
             for cell in row.cells:
                 for p in cell.paragraphs:
                     p.paragraph_format.keep_with_next = True
@@ -416,6 +421,11 @@ def table(headers, rows, widths=None, font_size=9):
         for row in t.rows:
             for i, w in enumerate(widths):
                 row.cells[i].width = Cm(w)
+    if len(t.rows) > 12:
+        # 长表必然跨页：让表头在每一页重复，翻页也知道列是什么
+        _hdr = t.rows[0]._tr.get_or_add_trPr()
+        if _hdr.find(qn("w:tblHeader")) is None:
+            _hdr.append(OxmlElement("w:tblHeader"))
     _keep_together(t)      # 整表尽量不跨页
     return t
 
