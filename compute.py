@@ -209,12 +209,15 @@ for sid in sids:
         "各场总分": {e: (totals[e].get(sid) if sid in data[e] else None) for e in exams},
     }
     if prev:
-        row["上次名次"] = ranks[prev][sid]
-        row["较上次"] = ranks[prev][sid] - ranks[last][sid]
+        # 上一场可能没这个人（转学、缺考、或那份表只是部分学生），不能硬取
+        _pr = ranks[prev].get(sid)
+        row["上次名次"] = _pr
+        row["较上次"] = (_pr - ranks[last][sid]) if _pr is not None else None
         delta_s = {}
+        _prev_rec = data[prev].get(sid) or {}
         for s2 in subjects:
             a2 = data[last][sid].get(s2)
-            b2 = data[prev][sid].get(s2)
+            b2 = _prev_rec.get(s2)
             if a2 is not None and b2 is not None:
                 delta_s[s2] = round(a2 - b2, 1)
         row["各科变化"] = delta_s
@@ -224,10 +227,13 @@ for sid in sids:
     # 连续下滑场数 + 上一场考试名（用户要"是哪个上次"说清楚）
     _prev = exams[-2] if len(exams) > 1 else None
     if _prev:
-        d_prev = ranks[_prev][sid] - ranks[last][sid]
         k = 0
         for _i in range(len(exams) - 1, 0, -1):
-            if ranks[exams[_i - 1]][sid] - ranks[exams[_i]][sid] < 0:
+            _a = ranks[exams[_i - 1]].get(sid)
+            _b = ranks[exams[_i]].get(sid)
+            if _a is None or _b is None:
+                break
+            if _a - _b < 0:
                 k += 1
             else:
                 break
@@ -235,7 +241,7 @@ for sid in sids:
         row["连续下滑"] = k
     students.append(row)
 
-improved = sorted(students, key=lambda x: -x["变化"])[:8]
+improved = sorted(students, key=lambda x: (x["变化"] is None, -(x["变化"] or 0)))[:8]
 
 # 单科第一
 subj_top = []
@@ -255,7 +261,7 @@ for sid in info:
     if all(r is not None for r in rs) and max(rs) - min(rs) <= 5 and min(rs) <= 15:
         steady.append({"姓名": info[sid], "名次": ranks[last][sid], "波动": max(rs) - min(rs)})
 steady.sort(key=lambda x: (x["波动"], x["名次"]))
-declined = sorted(students, key=lambda x: x["变化"])[:8]
+declined = sorted(students, key=lambda x: (x["变化"] is None, (x["变化"] or 0)))[:8]
 
 # 回访：上一次报告会点名「较上一场退后 ≥6 名」的同学（见 render_word 谈心名单），
 # 这次回头看他们怎么样——配合「越用越熟」的问候用，让老师觉得小助手是真记着人的。

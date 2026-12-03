@@ -612,7 +612,8 @@ para(persona(PERSONA, "summary", best=best, worst=worst), size=12, bold=True, co
 
 # ---------------- 第一页：今天先做这三件事（仅老师版） ----------------
 if not CLASSONLY:
-    down = sorted([x for x in A["students"] if x.get("较上次", 0) <= -6], key=lambda x: x["较上次"])[:3]
+    down = sorted([x for x in A["students"] if (x.get("较上次") or 0) <= -6],
+                  key=lambda x: (x.get("较上次") or 0))[:3]
     worst_subj = min(subjects, key=lambda s: (ss[s]["及格率"], _rate(s)))
     stars = [x["姓名"] for x in A["improved"][:3]]
 
