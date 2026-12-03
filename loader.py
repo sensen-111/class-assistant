@@ -17,12 +17,64 @@ FULL_KEY = "_满分"
 _RE_SCORE = re.compile(r"^(.+?)成绩\s*/\s*共\s*(\d+)\s*分$")
 
 
-def _bad_header(path):
-    raise SystemExit(
-        f"文件「{os.path.basename(path)}」里找不到表头行。\n"
-        "表头需要同时包含「姓名」和「考试」（或「学号」）两列。\n"
-        "常见原因：表头被删了、表头不在第一行、或者选错了 sheet。"
-    )
+def _bad_header(path, extra=""):
+    msg = (f"文件「{os.path.basename(path)}」里找不到能用的表头行。\n"
+           "程序需要的是「一行一个学生」的纵向表：表头那行同时有「姓名」和「考试」或「学号」，\n"
+           "下面每行是一个学生的成绩。")
+    if extra:
+        msg += "\n\n" + extra
+    else:
+        msg += "\n\n常见原因：表头被删了、表头不在前 15 行、或者选错了工作表。"
+    raise SystemExit(msg)
+
+
+# 等第词：出现这些说明是「按等第分组」的表，不是分数表
+_GRADE_WORDS = ("不及格", "及格", "红分", "优秀", "良好", "中等", "待合格", "合格")
+
+
+def _diagnose(data, path):
+    """给「找不到表头行」补一句具体原因。
+
+    老师看不懂「表头需要含姓名和考试」这种抽象说法，得告诉他「你这份表是什么样、
+    该怎么改」。只在前 15 行里做保守判断，认不出就返回空串走通用文案。
+    """
+    flat = []
+    for r in data[:15]:
+        flat.extend(str(c or "").strip() for c in r)
+    flat = [c for c in flat if c]
+    if not flat:
+        return "这个工作表是空的（可能是选错了 sheet，成绩在别的工作表里）。"
+
+    grade_hit = [w for w in _GRADE_WORDS if w in flat]
+    name_cells = sum(1 for c in flat if c == "姓名")
+    has_exam = any(c in ("考试", "学号") for c in flat)
+
+    # ① 按等第分组的横向表：「不及格 / 及格 / 红分」打头，下面「姓名 分数」并排好几组
+    if grade_hit and not has_exam:
+        return ("这份表看起来是「按等第分组」排的横向表 —— 表头是"
+                + "、".join(f"「{w}」" for w in grade_hit)
+                + "，下面把「姓名 分数」并排成好几组。\n"
+                "它不是一行一个学生的成绩单，程序读不了，需要换一种摆法才能用：\n"
+                "  把每组拆成「姓名 | 分数 | 等第」三列竖着排，每行一个学生。")
+
+    # ② 一行里出现多个「姓名」，是横向拼了好几组
+    if name_cells >= 2:
+        return ("这份表每一行里有好几个「姓名」，是横向并排的。\n"
+                "程序要的是纵向表：姓名、学号、每一科各占一列，一行一个学生。")
+
+    # ③ 完全找不到「姓名」
+    if name_cells == 0 and not any("姓名" in c for c in flat):
+        return ("前 15 行里没找到「姓名」列。可能是：\n"
+                "  · 选错了工作表（成绩在别的 sheet 里）；\n"
+                "  · 表头被删掉了；\n"
+                "  · 表头在更下面（前面有大段标题或说明文字）。")
+
+    # ④ 有姓名但没有「考试/学号」，而且旁边也没有像分数的列
+    if name_cells >= 1 and not has_exam:
+        return ("找到了「姓名」列，但旁边没有任何一列像分数（比如「英语」「语文」）。\n"
+                "这份表里没有可以算的成绩列，请确认是不是选错了文件或工作表。")
+
+    return ""
 
 
 def _col_kind(h):
@@ -100,6 +152,16 @@ def _build(data_head, data_rows, stem, path):
             d["考试"] = stem          # 一份表通常就是一次考试，缺列就用文件名
         if d.get("姓名") or d.get("学号"):
             out.append(d)
+    # 没有「学号」列时用姓名当学号，否则 db/compute 硬取 r["学号"] 会 KeyError。
+    # 班里有同名同学时按出现顺序加 #2、#3 区分（同一份文件内保持一致）。
+    if not any((d.get("学号") or "").strip() for d in out):
+        seen = {}
+        for d in out:
+            nm = (d.get("姓名") or "").strip()
+            if not nm:
+                continue
+            seen[nm] = seen.get(nm, 0) + 1
+            d["学号"] = nm if seen[nm] == 1 else f"{nm}#{seen[nm]}"
     if out and subj_full:
         for d in out:
             d[FULL_KEY] = dict(subj_full)
@@ -116,16 +178,25 @@ def load_rows(path):
         wb = openpyxl.load_workbook(path, data_only=True)
         ws = wb.active
         data = [list(r) for r in ws.iter_rows(values_only=True)]
-        # 找表头行：含「姓名」且含「考试」或「学号」的那一行
-        head_i = None
+        # 找表头行：含「姓名」的那一行。
+        # 严格要求「姓名 + 考试/学号」；只有「姓名 + 科目」的表也认（考试名用文件名、
+        # 学号用姓名，下游照样能跑），但一行里出现多个「姓名」的横向表不算表头。
+        head_i, loose_i = None, None
         for i, r in enumerate(data[:15]):
             cells = [str(c or "").strip() for c in r]
-            if any("姓名" in c for c in cells) and any(("考试" in c or "学号" in c) for c in cells):
+            n_name = sum(1 for c in cells if "姓名" in c)
+            if n_name >= 2:
+                continue
+            if n_name >= 1 and any(("考试" in c or "学号" in c) for c in cells):
                 head_i = i
                 break
+            if n_name == 1 and loose_i is None and sum(1 for c in cells if c) >= 2:
+                loose_i = i
+        if head_i is None:
+            head_i = loose_i
         if head_i is None:
             # 找不到表头就报错，绝不拿第一条数据当表头（那会静默少掉一整场考试）
-            _bad_header(path)
+            _bad_header(path, _diagnose(data, path))
         head = [str(c or "").strip() for c in data[head_i]]
         return _build(head, data[head_i + 1:], stem, path)
     # CSV：先试 utf-8-sig，再试 gbk（老师电脑上另存的中文 csv 常是 gbk）
@@ -141,8 +212,9 @@ def load_rows(path):
         raise SystemExit(f"读不了这个文件：{path}")
     if rows:
         keys = [k.strip() for k in (rows[0].keys() if rows[0] else []) if k]
-        if not any("姓名" in k for k in keys) or not any("考试" in k or "学号" in k for k in keys):
-            _bad_header(path)
+        n_name = sum(1 for k in keys if "姓名" in k)
+        if n_name == 0 or n_name >= 2:
+            _bad_header(path, _diagnose([[k for k in keys]], path) if keys else "")
     head = [k for k in (rows[0].keys() if rows else []) if k]
     flat = [[r.get(h) for h in head] for r in rows]
     return _build(head, flat, stem, path)
