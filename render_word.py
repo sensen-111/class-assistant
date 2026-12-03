@@ -204,6 +204,42 @@ def chart_dist():
     return p
 
 
+def chart_total_trend():
+    """多场：班级总分平均分的折线走势（替代单场的分布柱状图）"""
+    tr = A["trend"]
+    sig = json.dumps([[t["考试"], t["总分平均"]] for t in tr], ensure_ascii=False)
+    hit = cached(f"{CHART_DIR}/total_trend.png", sig)
+    if hit:
+        return hit
+    xs = [t["考试"] for t in tr]
+    ys = [t["总分平均"] for t in tr]
+    full = meta.get("满分") or 500
+    fig, ax = plt.subplots(figsize=(7.2, 3.0), dpi=200)
+    ax.plot(range(len(xs)), ys, marker="o", ms=7, lw=2.4, color="#" + NAVY, zorder=3)
+    for i, y in enumerate(ys):
+        ax.text(i, y + full * 0.015, f"{y}", ha="center", va="bottom",
+                fontsize=10, color="#" + NAVY, fontweight="bold")
+    ax.axhline(full * 0.6, color=GOLD, ls="--", lw=1.1, zorder=2)
+    ax.text(len(xs) - 1, full * 0.6, f"及格线 {int(full * 0.6)}", ha="right", va="bottom",
+            fontsize=8, color=GOLD)
+    ax.set_xticks(range(len(xs)))
+    ax.set_xticklabels(xs, fontsize=10)
+    _pad = full * 0.10
+    ax.set_ylim(max(0, min(min(ys), full * 0.6) - _pad), min(full, max(ys) + _pad))
+    ax.set_ylabel("总分平均分")
+    ax.set_title(f"{xs[0]} → {xs[-1]} · 班级总分平均分走势（满分 {full}）",
+                 fontsize=12, color="#" + NAVY, fontweight="bold", pad=12)
+    ax.grid(axis="y", ls=":", color=GRID, zorder=0)
+    ax.tick_params(colors=INK, labelsize=9)
+    for sp in ("top", "right"):
+        ax.spines[sp].set_visible(False)
+    fig.tight_layout()
+    p = f"{CHART_DIR}/total_trend.png"
+    fig.savefig(p)
+    plt.close(fig)
+    return p
+
+
 # ---------------- Word ----------------
 doc = Document()
 sec = doc.sections[0]
@@ -697,55 +733,67 @@ else:
         para(f"{best} 是这次表现最亮的一科，及格率 {ss[best]['及格率']}%，平均 {ss[best]['平均分']} 分。", size=10)
 
 # ---------------- 三、成绩分布 ----------------
-heading("成绩分布与整体趋势" if _MULTI else "成绩分布")
-doc.add_picture(chart_dist(), width=Cm(16.0))
-peak = max(A["dist"], key=lambda x: x["人数"])
 if _MULTI:
-    # 多场：文字讲整体趋势（图仍是最近这一场的分布，用户 2026-12-03 选定做法 A）
-    _updown = "上升" if _gap >= 5 else ("下降" if _gap <= -5 else "基本持平")
-    para(f"图中是最近一场（{last}）的总分分布，大多数同学集中在 {peak['区间']} 分段"
-         f"（{peak['人数']} 人）；{_NC}整体{_updown}（{_gap:+.1f} 分）。", size=10.5)
+    # 多场：这一章讲「这几次」的总分平均走势，折线图（2026-12-03 老大钦定）
+    heading("这几次考试的总分平均走势")
+    doc.add_picture(chart_total_trend(), width=Cm(16.0))
+    _mx = max(_TREND, key=lambda t: t["总分平均"])
+    _mn = min(_TREND, key=lambda t: t["总分平均"])
+    para(f"{_NC}班级总分平均从 {_TREND[0]['总分平均']} 分走到 {_TREND[-1]['总分平均']} 分，"
+         f"整体{_dir}（{_gap:+.1f} 分）；最高是{_mx['考试']}（{_mx['总分平均']} 分），"
+         f"最低是{_mn['考试']}（{_mn['总分平均']} 分）。", size=10.5)
     if CLASSONLY:
         tip(f"{_NC}大家整体{'在往上走' if _gap >= 5 else ('有点回落，别急，一起找找原因' if _gap <= -5 else '很稳')}，"
-            f"最近这场 {peak['区间']} 段人最多（{peak['人数']} 人），这一段往前一步就能拉开。")
+            f"开学到现在总分平均涨了 {_gap:+.1f} 分，接着保持这个节奏。")
     else:
+        _low_n = A.get("低分段人数", 0)
+        _extra = []
+        if _mn["考试"] != _TREND[-1]["考试"]:
+            _extra.append(f"不过 {_mn['考试']} 掉到 {_mn['总分平均']} 分，"
+                          f"那一场值得翻出来看看是卷子难还是状态松")
+        if _low_n:
+            _extra.append(f"另外有 {_low_n} 位同学这几次一直不到满分的 50%，建议单独约一下")
         tip(f"从 {_TREND[0]['考试']} 的 {_TREND[0]['总分平均']} 分到 {_TREND[-1]['考试']} 的 "
-            f"{_TREND[-1]['总分平均']} 分，{_NC}整体{_updown}（{_gap:+.1f} 分）；"
-            f"最近一场峰值在 {peak['区间']} 段（{peak['人数']} 人），"
-            f"建议顺着这个趋势，把这一段的同学再往上推一档。")
-elif CLASSONLY:
-    tip(f"大多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），"
-        f"这一段往前一步就能拉开；也有一部分同学这次没发挥好，我们一起拉一把。")
+            f"{_TREND[-1]['总分平均']} 分，{_NC}整体{_dir}（{_gap:+.1f} 分）。"
+            + ("；".join(_extra) + "。" if _extra else ""))
 else:
-    # 按峰值所在分数档选组：<50% 低分段 / 50%–75% 中分段 / >75% 高分段
-    def _ratio(rng):
-        try:
-            lo, hi = str(rng).split("-")
-            return ((int(lo) + int(hi)) / 2) / (A.get("满分") or 1)
-        except Exception:
-            return 0.5
-
-    r = _ratio(peak["区间"])
-    _key = "低分段" if r < 0.5 else ("中分段" if r <= 0.75 else "高分段")
-    _tpl = lang_lines("提示", _key)
-    if _tpl:
-        line = _tpl[n % len(_tpl)].format(区间=peak["区间"], 人数=peak["人数"])
+    heading("成绩分布")
+    doc.add_picture(chart_dist(), width=Cm(16.0))
+    peak = max(A["dist"], key=lambda x: x["人数"])
+    if CLASSONLY:
+        tip(f"大多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），"
+            f"这一段往前一步就能拉开；也有一部分同学这次没发挥好，我们一起拉一把。")
     else:
-        # 旧模板兼容：没有新分组时退回「峰值/落后」两套
-        low_n = A.get("低分段人数", 0)
-        peak_tpl = lang_lines("提示", "区间峰值")
-        if low_n and A.get("低分段"):
-            low_bucket = f'0-{int(A["满分"] * 0.5) - 1}'
-            low_tpl = lang_lines("提示", "区间落后")
-            if low_tpl:
-                line = low_tpl[n % len(low_tpl)].format(区间=low_bucket, 人数=low_n)
-            else:
-                line = f"有 {low_n} 位同学不到满分的 50%，建议先个别聊一聊。"
-        elif peak_tpl:
-            line = peak_tpl[n % len(peak_tpl)].format(区间=peak["区间"], 人数=peak["人数"])
+        # 按峰值所在分数档选组：<50% 低分段 / 50%–75% 中分段 / >75% 高分段
+        def _ratio(rng):
+            try:
+                lo, hi = str(rng).split("-")
+                return ((int(lo) + int(hi)) / 2) / (A.get("满分") or 1)
+            except Exception:
+                return 0.5
+
+        r = _ratio(peak["区间"])
+        _key = "低分段" if r < 0.5 else ("中分段" if r <= 0.75 else "高分段")
+        _tpl = lang_lines("提示", _key)
+        if _tpl:
+            line = _tpl[n % len(_tpl)].format(区间=peak["区间"], 人数=peak["人数"])
         else:
-            line = f"多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），这段努努力就能补上。"
-    tip(line)
+            # 旧模板兼容：没有新分组时退回「峰值/落后」两套
+            low_n = A.get("低分段人数", 0)
+            peak_tpl = lang_lines("提示", "区间峰值")
+            if low_n and A.get("低分段"):
+                low_bucket = f'0-{int(A["满分"] * 0.5) - 1}'
+                low_tpl = lang_lines("提示", "区间落后")
+                if low_tpl:
+                    line = low_tpl[n % len(low_tpl)].format(区间=low_bucket, 人数=low_n)
+                else:
+                    line = f"有 {low_n} 位同学不到满分的 50%，建议先个别聊一聊。"
+            elif peak_tpl:
+                line = peak_tpl[n % len(peak_tpl)].format(区间=peak["区间"], 人数=peak["人数"])
+            else:
+                line = f"多数同学集中在 {peak['区间']} 分段（{peak['人数']} 人），这段努努力就能补上。"
+        tip(line)
+
 
 
 
