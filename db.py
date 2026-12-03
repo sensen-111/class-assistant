@@ -42,7 +42,7 @@ CREATE INDEX IF NOT EXISTS idx_scores_sid ON scores(sid);
 CREATE INDEX IF NOT EXISTS idx_scores_subject ON scores(subject);
 """
 
-META = {"学号", "姓名", "考试", "班级"}
+META = {"学号", "姓名", "考试", "班级", "考号", "_满分"}
 
 
 def connect():

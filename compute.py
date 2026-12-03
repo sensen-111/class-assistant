@@ -11,8 +11,9 @@ import sys
 from collections import defaultdict
 
 SUBJECTS_FALLBACK = ["高数", "大学英语", "程序设计", "思政", "体育"]
-META_COLS = {"学号", "姓名", "考试", "班级"}
-PASS = 60
+META_COLS = {"学号", "姓名", "考试", "班级", "考号", "_满分"}
+PASS_RATE = 0.6          # 及格线 = 本科满分 × 60%（100 分制就是 60）
+EXCELLENT_RATE = 0.85    # 优秀线同理
 
 src = sys.argv[1] if len(sys.argv) > 1 else "data/fake_scores.csv"
 dst = sys.argv[2] if len(sys.argv) > 2 and not sys.argv[2].startswith("--") else "输出/analysis.json"
@@ -56,6 +57,12 @@ if not rows:
     raise SystemExit("数据为空")
 
 subjects = [c for c in rows[0].keys() if c not in META_COLS] or SUBJECTS_FALLBACK
+
+# 每科满分：真实年级表里各科满分不一样（语文 150、生物 50…），不能一律按 100 算
+subj_full = dict(rows[0].get("_满分") or {}) or {s: 100 for s in subjects}
+for s in subjects:
+    subj_full.setdefault(s, 100)
+FULL = sum(subj_full[s] for s in subjects)
 exams, seen = [], set()
 for r in rows:
     e = r["考试"].strip()
@@ -129,8 +136,8 @@ totals = {e: {sid: total_of(rec) for sid, rec in data[e].items()} for e in exams
 ranks = {e: rank_map(totals[e]) for e in exams}
 first, last = exams[0], exams[-1]
 
-# 总分分布（按 10 分一档，满分 = 科目数*100）
-full = len(subjects) * 100
+# 总分分布（按 50 分一档，满分 = 各科满分之和）
+full = FULL
 STEP = 50
 n_buckets = (full + STEP - 1) // STEP
 buckets = {i: 0 for i in range(n_buckets)}
@@ -157,12 +164,14 @@ for e in exams:
         if not vals:
             continue
         avg = sum(vals) / len(vals)
+        _kfull = subj_full.get(s, 100) or 100
         ss[s] = {
             "平均分": round(avg, 1),
-            "及格率": round(sum(1 for v in vals if v >= PASS) / len(vals) * 100),
-            "优秀率": round(sum(1 for v in vals if v >= 85) / len(vals) * 100),
+            "及格率": round(sum(1 for v in vals if v >= _kfull * PASS_RATE) / len(vals) * 100),
+            "优秀率": round(sum(1 for v in vals if v >= _kfull * EXCELLENT_RATE) / len(vals) * 100),
             "标准差": round(statistics.pstdev(vals), 1) if len(vals) > 1 else 0.0,
             "最高": max(vals), "最低": min(vals), "人数": len(vals),
+            "满分": _kfull,
         }
     tt = list(totals[e].values())
     exam_stats[e] = {
@@ -295,6 +304,7 @@ result = {
         "班级": rows[0].get("班级", "").strip() or "未填写班级",
         "考试": exams, "人数": len(info), "科目": subjects,
         "缺考记录数": len(missing), "满分": full,
+        "各科满分": {s: subj_full.get(s, 100) for s in subjects},
         "口径": "总分=各科相加；缺考不计入总分并单独列出；名次并列取同名次",
         "生成": __import__("datetime").date.today().isoformat(),
     },

@@ -605,9 +605,27 @@ def _show_ok(picked):
         _msgbox(body, "✅ 处理完成", 0x40)
 
 
+def _log_tail(n=18):
+    """取 run.log 最后几行——报错信息太短时用来补现场证据"""
+    import io
+    try:
+        with io.open(LOG_PATH, "r", encoding="utf-8", errors="replace") as f:
+            lines = [ln.rstrip() for ln in f if ln.strip()]
+        return "\n".join(lines[-n:])
+    except Exception:
+        return ""
+
+
 def _show_fail(detail):
-    body = (f"已记录到 输出\\run.log，请把这一段截图发给小助手\n\n"
-            f"—— 简要原因 ——\n{detail}".rstrip())
+    detail = (detail or "").strip()
+    body = "已记录到 输出\\run.log，请把这一段截图发给小助手\n\n"
+    if detail:
+        body += "—— 简要原因 ——\n" + detail
+    # 报错只有一句时（比如路径不对、文件读不了），把日志尾部一起给出来，
+    # 老师对着截图就能说清「读到哪个文件夹、第几步断的」
+    tail = _log_tail()
+    if tail and (not detail or len(detail) < 120):
+        body += "\n\n—— 日志最后几行 ——\n" + tail
     print("\n[FAIL] " + detail)      # 无控制台时这句进 run.log，是唯一的现场证据
     if QUIET or not FROZEN:
         return

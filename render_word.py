@@ -57,8 +57,27 @@ last = exams[-1]
 ls = A["exam_stats"][last]
 ss = ls["科目"]
 subjects = meta["科目"]
-best = max(ss, key=lambda s: ss[s]["平均分"])
-worst = min(ss, key=lambda s: ss[s]["平均分"])
+# 各科满分（真实年级表里语文 150、生物 50，不能一律按 100 比大小）
+_FULLS = dict(meta.get("各科满分") or {})
+for _s in subjects:
+    _FULLS.setdefault(_s, (ss.get(_s) or {}).get("满分") or 100)
+
+
+def _rate(s):
+    """得分率（0~1）：跨科比较必须用它，直接比绝对分会把 150 分制的科目排到前面"""
+    v = (ss.get(s) or {}).get("平均分") or 0
+    return v / (_FULLS.get(s) or 100)
+
+
+def _sc(s):
+    """某一科的分数（带满分说明），写进正文用"""
+    return f"{ss[s]['平均分']} 分{'/满分 ' + str(_FULLS[s]) if _FULLS.get(s, 100) != 100 else ''}"
+
+
+_MIXED = len({_FULLS.get(s, 100) for s in subjects}) > 1
+best = max(ss, key=_rate)
+# 「最需要补」＝ 及格率最低优先（跨满分可比），并列再看得分率
+worst = min(ss, key=lambda s: (ss[s]["及格率"], _rate(s)))
 
 # ---- 多场（≥2 场）专用：趋势口径；单场走原来的单次口径，一个字不改 ----
 _TREND = A.get("trend") or []
@@ -79,7 +98,8 @@ if _MULTI:
         _b = (_TREND[-1].get("各科") or {}).get(_s)
         if _a is not None and _b is not None:
             _subj_gain.append((_b - _a, _s, _a, _b))
-    _subj_gain.sort(reverse=True)
+    # 排序按「得分率涨幅」而不是原始分差：语文涨 10 分（满分150）不如生物涨 10 分（满分50）
+    _subj_gain.sort(key=lambda t: t[0] / (_FULLS.get(t[1]) or 100), reverse=True)
     _subj_gain_map = {_s: _g for _g, _s, _a, _b in _subj_gain}
 
 CANDIDATES = ["Microsoft YaHei", "微软雅黑", "WenQuanYi Micro Hei", "Noto Sans CJK SC",
@@ -100,22 +120,30 @@ def chart_subjects():
     hit = cached(f"{CHART_DIR}/subjects.png", last + json.dumps(ss, sort_keys=True))
     if hit:
         return hit
-    avgs = [ss[s]["平均分"] for s in names]
+    # 各科满分不一致时（语文 150 / 生物 50），画绝对分柱状图会误导，改用得分率
+    if _MIXED:
+        vals = [round(_rate(s) * 100, 1) for s in names]
+        top = 105
+        _line, _ylab = 60, "得分率（%）"
+    else:
+        vals = [ss[s]["平均分"] for s in names]
+        top = 100
+        _line, _ylab = 60, "平均分"
     passes = [ss[s]["及格率"] for s in names]
     fig, ax = plt.subplots(figsize=(7.2, 3.2), dpi=200)
     colors = [GOLD if s2 == best else "#" + NAVY for s2 in names]
-    bars = ax.bar(names, avgs, color=colors, width=0.55, zorder=3)
-    for b, v in zip(bars, avgs):
+    bars = ax.bar(names, vals, color=colors, width=0.55, zorder=3)
+    for b, v in zip(bars, vals):
         ax.text(b.get_x() + b.get_width() / 2, v + 1.5, f"{v}", ha="center",
                 fontsize=10, color="#" + NAVY, fontweight="bold")
     for i, p in enumerate(passes):
         c = INK if names[i] == best else "white"   # 金色柱上白字看不清
         ax.text(i, 4, f"及格率\n{p}%", ha="center", fontsize=8, color=c)
-    ax.axhline(60, color=GOLD, ls="--", lw=1.2, zorder=2)
-    ax.set_ylim(0, 100)
-    ax.set_ylabel("平均分")
-    ax.set_title(f"{last} · 各科平均分与及格率（金色虚线为及格线 60）", fontsize=12,
-                 color="#" + NAVY, fontweight="bold", pad=12)
+    ax.axhline(_line, color=GOLD, ls="--", lw=1.2, zorder=2)
+    ax.set_ylim(0, top)
+    ax.set_ylabel(_ylab)
+    ax.set_title(f"{last} · 各科{'得分率' if _MIXED else '平均分'}与及格率（金色虚线为及格线）",
+                 fontsize=12, color="#" + NAVY, fontweight="bold", pad=12)
     ax.grid(axis="y", ls=":", color=GRID, zorder=0)
     ax.tick_params(colors=INK, labelsize=10)
     for sp in ("top", "right"):
@@ -142,6 +170,8 @@ def chart_subject_trend():
         ys = [(t.get("各科") or {}).get(s) for t in tr]
         if any(y is None for y in ys):
             continue
+        if _MIXED:            # 满分不一致时统一画得分率，否则 150 分制的线永远压在 50 分制上面
+            ys = [round(y / (_FULLS.get(s) or 100) * 100, 1) for y in ys]
         c = palette[i % len(palette)]
         ax.plot(range(len(xs)), ys, marker="o", ms=5, lw=2.0, color=c,
                 label=s, zorder=3)
@@ -156,15 +186,19 @@ def chart_subject_trend():
         for y, c, txt in _ends:
             ax.text(len(xs) - 1 + 0.10, y, txt, fontsize=8, color=c,
                     va="center", fontweight="bold")
-    ax.axhline(60, color=GOLD, ls="--", lw=1.1, zorder=2)
+    _base = 60 if not _MIXED else 60      # 得分率口径下 60% 正好是及格线
+    ax.axhline(_base, color=GOLD, ls="--", lw=1.1, zorder=2)
     ax.set_xticks(range(len(xs)))
     ax.set_xticklabels(xs, fontsize=9)
-    _ys = [y for s in subjects for y in [(t.get("各科") or {}).get(s) for t in tr] if y is not None]
+    _ys = [y for s in subjects for y in
+           ([(t.get("各科") or {}).get(s) for t in tr] if not _MIXED else
+            [((t.get("各科") or {}).get(s) or 0) / (_FULLS.get(s) or 100) * 100
+             for t in tr]) if y is not None]
     _lo = max(0, int(min(_ys + [60]) // 10 * 10) - 5) if _ys else 40
     _hi = min(110, int(max(_ys + [80]) // 10 * 10) + 10)
     ax.set_ylim(_lo, _hi)
-    ax.set_ylabel("平均分")
-    ax.set_title(f"各科平均分走势（{xs[0]} → {xs[-1]}，虚线为及格线 60）",
+    ax.set_ylabel("得分率（%）" if _MIXED else "平均分")
+    ax.set_title(f"各科{'得分率' if _MIXED else '平均分'}走势（{xs[0]} → {xs[-1]}，虚线为及格线）",
                  fontsize=12, color="#" + NAVY, fontweight="bold", pad=12)
     ax.grid(axis="y", ls=":", color=GRID, zorder=0)
     ax.tick_params(colors=INK, labelsize=9)
@@ -558,12 +592,13 @@ if _MULTI:
     else:
         para(f"{_NC}的单场总分平均依次是 {_spread} 分。", size=10.5)
 elif _n_exam >= 2 and _trend:
-    _tail = (f"；{best} 表现最好（平均 {ss[best]['平均分']} 分），"
-             f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。")
+    _tail = (f"；{best} 表现最好（平均 {_sc(best)}），"
+             f"{worst} 最需要补（平均 {_sc(worst)}，及格率 {ss[worst]['及格率']}%）。")
     para(f"{_trend}{_tail}", size=11, bold=True)
 else:
-    para(f"本次 {last} 班级总分平均 {ls['总分平均']} 分；{best} 表现最好（平均 {ss[best]['平均分']} 分），"
-         f"{worst} 最需要补（平均 {ss[worst]['平均分']} 分，及格率 {ss[worst]['及格率']}%）。",
+    para(f"本次 {last} 班级总分平均 {ls['总分平均']} 分{'/满分 ' + str(meta['满分']) if meta.get('满分') else ''}；"
+         f"{best} 表现最好（平均 {_sc(best)}），"
+         f"{worst} 最需要补（平均 {_sc(worst)}，及格率 {ss[worst]['及格率']}%）。",
          size=11, bold=True)
 if CLASSONLY:
     if _MULTI:
@@ -578,7 +613,7 @@ para(persona(PERSONA, "summary", best=best, worst=worst), size=12, bold=True, co
 # ---------------- 第一页：今天先做这三件事（仅老师版） ----------------
 if not CLASSONLY:
     down = sorted([x for x in A["students"] if x.get("较上次", 0) <= -6], key=lambda x: x["较上次"])[:3]
-    worst_subj = min(subjects, key=lambda s: (ss[s]["及格率"], ss[s]["平均分"]))
+    worst_subj = min(subjects, key=lambda s: (ss[s]["及格率"], _rate(s)))
     stars = [x["姓名"] for x in A["improved"][:3]]
 
     p = doc.add_paragraph()
@@ -651,9 +686,15 @@ if not CLASSONLY:
               _line2.format(科目=worst_subj, 及格率=f"{_pass}%"))
 
     _praise = lang_lines("行动清单", "表扬")
-    _line3 = (_praise[n % len(_praise)] if _praise else
-              f"{'、'.join(stars)}，近期进步非常大！建议点名表扬。")
-    block("③", "表扬名单 · 建议点名", _line3.format(名单="、".join(stars)))
+    if not stars:
+        # 单场（或没人名次上升）时名单是空的，别输出「同学近期进步非常明显」这种没主语的句子
+        block("③", "表扬名单 · 建议点名",
+              "这次没有名次明显上升的同学，进步本来就需要时间攒。老师可以按平时的表现，"
+              "点名夸几位最近作业认真、上课积极的同学～")
+    else:
+        _line3 = (_praise[n % len(_praise)] if _praise else
+                  f"{'、'.join(stars)}，近期进步非常大！建议点名表扬。")
+        block("③", "表扬名单 · 建议点名", _line3.format(名单="、".join(stars)))
 
 
 
@@ -736,11 +777,18 @@ if _MULTI:
 else:
     heading("各科表现")
     doc.add_picture(chart_subjects(), width=Cm(16.0))
-    table(["科目", "平均分", "及格率", "最高", "最低", "有效人数"],
-          [[s, ss[s]["平均分"], f"{ss[s]['及格率']}%", ss[s]["最高"], ss[s]["最低"], ss[s]["人数"]]
-           for s in subjects], widths=[3.4, 2.4, 2.4, 2.0, 2.0, 2.4])
+    if _MIXED:
+        # 各科满分不一样时，必须把满分列出来，否则「语文 100 分」看着像刚及格
+        table(["科目", "平均分", "满分", "得分率", "及格率", "最高", "有效人数"],
+              [[s, ss[s]["平均分"], _FULLS.get(s, 100), f"{_rate(s) * 100:.0f}%",
+                f"{ss[s]['及格率']}%", ss[s]["最高"], ss[s]["人数"]] for s in subjects],
+              widths=[2.9, 2.2, 1.8, 2.0, 2.2, 2.0, 2.0])
+    else:
+        table(["科目", "平均分", "及格率", "最高", "最低", "有效人数"],
+              [[s, ss[s]["平均分"], f"{ss[s]['及格率']}%", ss[s]["最高"], ss[s]["最低"], ss[s]["人数"]]
+               for s in subjects], widths=[3.4, 2.4, 2.4, 2.0, 2.0, 2.4])
     if CLASSONLY:
-        para(f"{best} 是这次表现最亮的一科，及格率 {ss[best]['及格率']}%，平均 {ss[best]['平均分']} 分。", size=10)
+        para(f"{best} 是这次表现最亮的一科，及格率 {ss[best]['及格率']}%，平均 {_sc(best)}。", size=10)
 
 # ---------------- 三、成绩分布 ----------------
 if _MULTI:
@@ -907,9 +955,13 @@ if CLASSONLY:
 # ---------------- 进步之星（仅学生版；老师版首页已点名） ----------------
 if CLASSONLY:
     heading("进步之星")
-    for i, x in enumerate(A["improved"][:3]):
-        para("· " + persona(PERSONA, "improved", variant=i, name=x["姓名"], delta=x["变化"],
-                             subject=x.get("提分科目", "")), size=11, space_before=2)
+    if A["improved"][:3]:
+        for i, x in enumerate(A["improved"][:3]):
+            para("· " + persona(PERSONA, "improved", variant=i, name=x["姓名"], delta=x["变化"],
+                                 subject=x.get("提分科目", "")), size=11, space_before=2)
+    else:
+        para("· 这次只有一场考试，还看不出谁在往上走。等下一次考完，小助手就能找出进步最快的几位啦。",
+             size=10.5, space_before=2)
 
 # ---------------- 给老师的几句话（仅老师版） ----------------
 if not CLASSONLY:
@@ -953,14 +1005,14 @@ if CLASSONLY:
 
     if _weak:
         for s in _weak[:2]:
-            para(f"· {s} 这一科，{_when}稍微有点吃力（平均 {ss[s]['平均分']} 分，及格率 {ss[s]['及格率']}%）。",
+            para(f"· {s} 这一科，{_when}稍微有点吃力（平均 {_sc(s)}，及格率 {ss[s]['及格率']}%）。",
                  size=10.5, space_before=6)
         para(f"　同学们可以自查一下：是学习方式还不太顺手，还是某几块知识点没太弄清楚？"
              f"有疑问随时找科任老师聊聊，老师最喜欢主动问问题的同学啦。", size=10.5, space_before=1)
         para(f"　发现自己哪里没搞懂，就是进步的开始。慢慢来，一步一步补，肯定能追上来。",
              size=10.5, space_before=1)
     else:
-        para(f"· {_when}各科表现都不错，{best} 尤其亮眼（平均 {ss[best]['平均分']} 分，及格率 {ss[best]['及格率']}%）。",
+        para(f"· {_when}各科表现都不错，{best} 尤其亮眼（平均 {_sc(best)}，及格率 {ss[best]['及格率']}%）。",
              size=10.5, space_before=6)
         para("　基本的都掌握了，有能力的同学可以努力尝试进军压轴题哦。当然，大家已经很棒了！"
              "建议老师可以给大家一些小奖励哦。", size=10.5, space_before=1)
@@ -986,7 +1038,7 @@ else:
 
     # ② 最弱科目
     if ss[worst]["及格率"] < 70:
-        _sugg.append(f"{worst} 的及格率是 {ss[worst]['及格率']}%、平均 {ss[worst]['平均分']} 分，"
+        _sugg.append(f"{worst} 的及格率是 {ss[worst]['及格率']}%、平均 {_sc(worst)}，"
                      f"建议下次课用 10 分钟重讲基础题，先把及格线以上的人拉稳。")
     else:
         _sugg.append(f"各科及格率都在 70% 以上，{worst} 相对偏弱（{ss[worst]['及格率']}%），"
@@ -1024,9 +1076,11 @@ if not CLASSONLY:
         else:
             para("本次无缺考记录。")
     else:
-        subhead("总分排名与升降（每次考试的分数都列出来，升降是跟上一场比）")
+        _single = len(meta.get("考试") or []) < 2
+        subhead("总分排名与升降（每次考试的分数都列出来，升降是跟上一场比）" if not _single
+                else "总分排名（完整各科分数见名册，此处只列总分）")
         rows = []
-        single = len(meta.get("考试") or []) < 2      # 单场没有「较上次」可言
+        single = _single      # 单场没有「较上次」可言
         exam_list = list(meta.get("考试") or [])
         if single:
             for st in A["students"]:

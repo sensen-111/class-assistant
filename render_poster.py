@@ -125,7 +125,7 @@ for s, v in ss.items():
     d.text((64, y), s, font=F(28), fill=SUB)
     bar_x, bar_w = 250, 560
     d.rounded_rectangle([bar_x, y + 6, bar_x + bar_w, y + 30], radius=12, fill=(255, 255, 255, 22))
-    fill_w = int(bar_w * min(1.0, v["平均分"] / 100))
+    fill_w = int(bar_w * min(1.0, v["平均分"] / (v.get("满分") or 100)))
     d.rounded_rectangle([bar_x, y + 6, bar_x + fill_w, y + 30], radius=12, fill=(90, 160, 255))
     d.text((bar_x + bar_w + 16, y), f"{v['平均分']}", font=F(28), fill=WHITE)
     d.text((bar_x + bar_w + 16, y + 38), f"及格 {v['及格率']}%", font=F(18), fill=SUB)
