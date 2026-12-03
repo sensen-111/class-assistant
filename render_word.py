@@ -840,25 +840,66 @@ def cat_of(sub):
     return 3
 
 
+# 奖项名：要有梗、要具象，按科目细分；同一奖项按运行次数轮换，别每次都用同一个
+AWARD_TOTAL = ["科举状元", "本届学神", "文曲星下凡·班级限定版"]
+
+AWARD_BY_SUBJECT = [
+    # (科目关键词, 奖项池)
+    (("高数", "数学"), ["数学界的高斯本人", "解题界的爱因斯坦", "函数图像的支配者"]),
+    (("英语",), ["英语组的莎士比亚本人", "牛津词典成精", "长难句的克星"]),
+    (("语文",), ["语文界的李白转世", "新华字典成精", "作文纸上的诗人"]),
+    (("程序设计", "计算机", "编程"), ["代码世界的 0 号选手", "编译零错误の神", "程序员的浪漫本身"]),
+    (("物理",), ["物理组的牛顿转世", "受力分析的人形标尺"]),
+    (("化学",), ["化学界的门捷列夫", "元素周期表私藏者"]),
+    (("生物",), ["生物课本活页本人", "细胞世界的导游"]),
+    (("思政", "政治", "历史", "地理"), ["思政课的灵魂辩手", "时间线里的人形导航"]),
+    (("体育",), ["体育界的六边形战士", "操场上的风之子", "奥运金牌预定选手"]),
+    (("音乐",), ["五线谱上的自由灵魂"]),
+    (("美术",), ["画纸上的调色盘成精"]),
+]
+
+
+def subject_award(sub, seed=0):
+    """给某科目挑一个奖项名；没命中就按大类给个通用的"""
+    for keys, pool in AWARD_BY_SUBJECT:
+        if any(k in sub for k in keys):
+            return pool[seed % len(pool)]
+    c = cat_of(sub)
+    fallback = {
+        0: ["理科界的扫地僧", "公式世界的原住民"],
+        1: ["文科界的扫地僧", "知识点的人形索引"],
+        2: ["体艺界的天花板"],
+    }.get(c, [f"{sub}领域的天花板"])
+    return fallback[seed % len(fallback)]
+
+
+def _award_line(award, name, line, idx):
+    """奖项在前、夸夸台词在后：一行小标题 + 一行台词"""
+    para(f"· {award} · {name}", size=10.5, bold=True, color=NAVY, space_before=6)
+    para(f"　{line}", size=10.5, space_before=1)
+
+
 if CLASSONLY:
     heading("本次优秀学生")
+    _nrun = max(run_count(), 1)     # 学生版没有 n（那是老师版问候语用的），单独取一次
     top1 = A.get("总分第一") or (A["students"][0]["姓名"] if A["students"] else "")
     praised = {top1}          # 已经点过名的人，后面不再重复夸同一句
     t = persona(PERSONA, "rank_top", variant=0, name=top1)
     if t:
-        para("· " + t, size=10.5)
+        _award_line(AWARD_TOTAL[_nrun % len(AWARD_TOTAL)], top1, t, 0)
     for item in A.get("单科第一", []):
         if item["姓名"] == top1:      # 总第一已单独表扬，单科让给别人
             continue
         t = persona(PERSONA, "subject_top", variant=cat_of(item["科目"]),
                     name=item["姓名"], subject=item["科目"])
         if t:
-            para(f"· {t}", size=10.5)
+            aw = subject_award(item["科目"], _nrun + cat_of(item["科目"]))
+            _award_line(aw, item["姓名"], t, 0)
             praised.add(item["姓名"])
     for i, s2 in enumerate([x for x in A.get("稳健", []) if x["姓名"] not in praised][:2]):
         t = persona(PERSONA, "steady", variant=i, name=s2["姓名"])
         if t:
-            para("· " + t, size=10.5)
+            _award_line("雷打不动的定海神针", s2["姓名"], t, i)
 
 
 
@@ -877,15 +918,16 @@ if not CLASSONLY:
     for line in care_lines(avg_down=avg_down, seed=n):
         para(line, size=10.5, space_before=2)
 
-# ---------------- 培优补差建议（规则生成，不用大模型） ----------------
-heading("培优补差建议")
+# ---------------- 培优补差建议（规则生成；老师版可用大模型润色，学生版纯规则） ----------------
+heading("小助手想对大家说" if CLASSONLY else "培优补差建议")
 
 _ai_lines, _ai_state = None, ""
-try:
-    import ai_suggest
-    _ai_lines, _ai_state = ai_suggest.ai_suggestions(A)
-except Exception as _e:
-    _ai_state = f"模块异常：{_e}"
+if not CLASSONLY:
+    try:
+        import ai_suggest
+        _ai_lines, _ai_state = ai_suggest.ai_suggestions(A)
+    except Exception as _e:
+        _ai_state = f"模块异常：{_e}"
 
 if _ai_lines:
     para("（下面这几条由模型根据统计数字撰写，数字全部来自本地计算；请老师过一眼再采用。）",
@@ -897,34 +939,73 @@ if _ai_lines:
 else:
     _sugg = []
 
-# ① 低分段：比加练更该先谈
-low_n = A.get("低分段人数", 0)
-if low_n:
-    _sugg.append(f"有 {low_n} 位同学总分不到满分的 50%，建议优先安排一次单独沟通，"
-                 f"先弄清楚是没跟上还是状态问题，再决定补什么。")
+if CLASSONLY:
+    # ---- 学生版：温和指出弱项 + 理解 + 鼓励，全程面向学生 ----
+    _when = "这几次" if _MULTI else "这次"
+    _weak = sorted(subjects, key=lambda s: (ss[s]["及格率"], ss[s]["平均分"]))
+    # 「吃力」= 及格率不到 70%，或者平均分只到该科最高分的四分之三（不写死满分，避免非百分制误判）
+    _weak = [s for s in _weak
+             if ss[s]["及格率"] < 70 or ss[s]["平均分"] / max(ss[s]["最高"], 1) < 0.75]
 
-# ② 最弱科目
-if ss[worst]["及格率"] < 70:
-    _sugg.append(f"{worst} 的及格率是 {ss[worst]['及格率']}%、平均 {ss[worst]['平均分']} 分，"
-                 f"建议下次课用 10 分钟重讲基础题，先把及格线以上的人拉稳。")
+    _move = ("在往上走" if _gap >= 5 else ("有点回落，别急" if _gap <= -5 else "挺稳")) if _MULTI else "挺稳"
+    para(f"先说一句：{_when}考试，大家{_move}，能看出来平时都是有在认真学的，这份努力小助手都看见啦。",
+         size=10.5, space_before=4)
+
+    if _weak:
+        for s in _weak[:2]:
+            para(f"· {s} 这一科，{_when}稍微有点吃力（平均 {ss[s]['平均分']} 分，及格率 {ss[s]['及格率']}%）。",
+                 size=10.5, space_before=6)
+        para(f"　同学们可以自查一下：是学习方式还不太顺手，还是某几块知识点没太弄清楚？"
+             f"有疑问随时找科任老师聊聊，老师最喜欢主动问问题的同学啦。", size=10.5, space_before=1)
+        para(f"　发现自己哪里没搞懂，就是进步的开始。慢慢来，一步一步补，肯定能追上来。",
+             size=10.5, space_before=1)
+    else:
+        para(f"· {_when}各科表现都不错，{best} 尤其亮眼（平均 {ss[best]['平均分']} 分，及格率 {ss[best]['及格率']}%）。",
+             size=10.5, space_before=6)
+        para("　基本的都掌握了，有能力的同学可以努力尝试进军压轴题哦。当然，大家已经很棒了！"
+             "建议老师可以给大家一些小奖励哦。", size=10.5, space_before=1)
+
+    if _MULTI and _gap >= 5:
+        para(f"　{_when}班级总分平均一共涨了 {_gap:.1f} 分，这个势头很值得骄傲。", size=10.5, space_before=6)
+    elif _MULTI and _gap <= -5:
+        para(f"　{_when}总分平均有 {abs(_gap):.1f} 分的回落，谁都会有状态不好的时候，别先怀疑自己。",
+             size=10.5, space_before=6)
+
+    if meta["缺考记录数"]:
+        para(f"　另外提醒一下：{meta['缺考记录数']} 条缺考记录里有你吗？"
+             f"如果是有事没能参加，记得找老师确认要不要补考哦。", size=10.5, space_before=6)
+
+    para("大家加油呀，小助手会陪着大家一起加油的！", size=11, bold=True, color=NAVY, space_before=10)
+    _ai_lines = None
 else:
-    _sugg.append(f"各科及格率都在 70% 以上，{worst} 相对偏弱（{ss[worst]['及格率']}%），"
-                 f"可以给它加一轮针对性练习。")
+    # ① 低分段：比加练更该先谈
+    low_n = A.get("低分段人数", 0)
+    if low_n:
+        _sugg.append(f"有 {low_n} 位同学总分不到满分的 50%，建议优先安排一次单独沟通，"
+                     f"先弄清楚是没跟上还是状态问题，再决定补什么。")
 
-# ③ 趋势
-if A.get("趋势结论"):
-    _sugg.append(A["趋势结论"] +
-                 (f" 建议把这{_N}场的卷面难度一起看，别只盯着分数涨跌。"
-                  if _MULTI else " 建议结合这两次的卷面难度一起看，别只看分数涨跌。"))
+    # ② 最弱科目
+    if ss[worst]["及格率"] < 70:
+        _sugg.append(f"{worst} 的及格率是 {ss[worst]['及格率']}%、平均 {ss[worst]['平均分']} 分，"
+                     f"建议下次课用 10 分钟重讲基础题，先把及格线以上的人拉稳。")
+    else:
+        _sugg.append(f"各科及格率都在 70% 以上，{worst} 相对偏弱（{ss[worst]['及格率']}%），"
+                     f"可以给它加一轮针对性练习。")
 
-# ④ 缺考
-if meta["缺考记录数"]:
-    _sugg.append(f"本次有 {meta['缺考记录数']} 条缺考记录，建议核对是否需要补考或计入平时分。")
+    # ③ 趋势
+    if A.get("趋势结论"):
+        _sugg.append(A["趋势结论"] +
+                     (f" 建议把这{_N}场的卷面难度一起看，别只盯着分数涨跌。"
+                      if _MULTI else " 建议结合这两次的卷面难度一起看，别只看分数涨跌。"))
 
-if not _ai_lines:
-    for i, line in enumerate(_sugg, 1):
-        mark = "①②③④⑤"[i-1] if i <= 5 else str(i)
-        para(f"{mark} {line}", size=10.5, space_before=4)
+    # ④ 缺考
+    if meta["缺考记录数"]:
+        _sugg.append(f"本次有 {meta['缺考记录数']} 条缺考记录，建议核对是否需要补考或计入平时分。")
+
+    if not _ai_lines:
+        for i, line in enumerate(_sugg, 1):
+            mark = "①②③④⑤"[i-1] if i <= 5 else str(i)
+            para(f"{mark} {line}", size=10.5, space_before=4)
 
 # ---------------- 附表（仅老师版） ----------------
 if not CLASSONLY:
