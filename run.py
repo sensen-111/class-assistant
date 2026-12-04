@@ -687,7 +687,7 @@ def main():
     print(f"班级小助手 v{VERSION}  |  文件名={os.path.basename(sys.executable) if FROZEN else 'run.py'}"
           f"  |  开始 {time.strftime('%Y-%m-%d %H:%M:%S')}")
 
-    # --list：看看库里现在有哪些考试、各多少人（对接说明里的自检命令）
+    # --list：看看库里现在有哪些考试、各多少人（自检用）
     if "--list" in sys.argv[1:]:
         os.makedirs(os.path.join(_HERE, "输出"), exist_ok=True)
         import db as _db
