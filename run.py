@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "0.9"
+VERSION = "1.0"
 FROZEN = getattr(sys, "frozen", False)
 
 # 产物代号：命令行 --only 与 GUI 勾选框共用这一套
