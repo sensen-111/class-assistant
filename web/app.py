@@ -310,8 +310,11 @@ async def api_run(request: Request):
                 {"ok": False, "errors": ["这些场次不在文件里：%s" % "、".join(missing)]},
                 status_code=400,
             )
-        # 中文原样拼一个参数，不做 urlencode、不加引号
+        # 中文原样拼参数，不做 urlencode、不加引号
         extra_args.append("--exams=%s" % ",".join(want_exams))
+        # 勾选的先后就是老师排的顺序：--exams 只负责筛选（保留数据源顺序），
+        # 重排必须再给 --order，否则前端调了↑↓报告里还是原顺序
+        extra_args.append("--order=%s" % ",".join(want_exams))
 
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     t0 = time.time()

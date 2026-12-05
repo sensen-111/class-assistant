@@ -256,3 +256,36 @@ table th { background: #f8fafc; width: 34%; color: var(--muted); font-weight: 50
   font-size: 12px;
   line-height: 1.6;
 }
+
+/* ---- 场次顺序调整（M4.5） ---- */
+.exam-name { flex: 1; }
+.exam-move {
+  display: inline-flex;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+.exam-move .mv {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+}
+.exam-move .mv:hover:not(:disabled) {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.exam-move .mv:disabled {
+  opacity: .35;
+  cursor: default;
+}
+.exam-order-tip {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}

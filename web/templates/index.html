@@ -66,6 +66,7 @@
       <p class="exam-title">要分析哪几场考试？</p>
       <p class="exam-tip">默认全选。取消勾选的场次不会出现在报告里。</p>
       <div class="exam-list" id="examList"></div>
+      <p class="exam-order-tip">顺序不对可以用箭头调 —— 报告里的场次顺序就按这个来。</p>
       <p class="exam-warn" id="examWarn" hidden>至少留一场</p>
     </section>
 
@@ -101,6 +102,7 @@
     const examList = document.getElementById('examList');
     const examWarn = document.getElementById('examWarn');
     let examNames = [];
+    let examChecked = [];
 
     function esc(s) {
       return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -162,10 +164,10 @@
         return;
       }
       const chips = ['<span class="chip">读了 ' + exams.length + ' 场：' + exams.map(esc).join('、') + '</span>'];
-      // 缺字段 / 为 0 的 chip 不显示（0 条缺考是噪音）
-      if (summary.人数) chips.push('<span class="chip">' + esc(summary.人数) + ' 名学生</span>');
-      if (summary.满分) chips.push('<span class="chip">满分 ' + esc(summary.满分) + '</span>');
-      if (summary.缺考记录数) chips.push('<span class="chip">缺考 ' + esc(summary.缺考记录数) + ' 条</span>');
+      // 缺字段不显示；0 条缺考要显示出来（表示「这次没人缺考」，不是没这项信息）
+      if (summary.人数 != null) chips.push('<span class="chip">' + esc(summary.人数) + ' 名学生</span>');
+      if (summary.满分 != null) chips.push('<span class="chip">满分 ' + esc(summary.满分) + '</span>');
+      if (summary.缺考记录数 != null) chips.push('<span class="chip">缺考 ' + esc(summary.缺考记录数) + ' 条</span>');
       let html = '<div class="chips">' + chips.join('') + '</div>';
       const skipped = Array.isArray(summary.跳过)
         ? summary.跳过.map(s => String(s == null ? '' : s).trim()).filter(Boolean)
@@ -244,29 +246,55 @@
     }
 
     // 根据体检结果重建勾选项：2 场及以上才显示，默认全勾
+    // examOrder 决定「分析顺序/报告里的场次顺序」，可以用 ↑↓ 调
     function renderExams(exams) {
       examNames = (exams || []).map(s => String(s).trim()).filter(Boolean);
-      examList.innerHTML = examNames.map((name, i) =>
-        '<label class="exam-item">' +
-          '<input type="checkbox" value="' + i + '" checked>' +
-          '<span>' + esc(name) + '</span>' +
-        '</label>').join('');
+      examChecked = examNames.map(() => true);
+      paintExams();
       examWarn.hidden = true;
       examBox.hidden = examNames.length < 2;
     }
 
-    function selectedExams() {
-      return Array.from(examList.querySelectorAll('input:checked'))
-        .map(el => examNames[Number(el.value)])
-        .filter(Boolean);
+    // 只重画列表（保持勾选状态与顺序），排序后调它
+    function paintExams() {
+      examList.innerHTML = examNames.map((name, i) =>
+        '<div class="exam-item">' +
+          '<input type="checkbox" data-i="' + i + '"' + (examChecked[i] ? ' checked' : '') + '>' +
+          '<span class="exam-name">' + esc(name) + '</span>' +
+          '<span class="exam-move">' +
+            '<button type="button" class="mv" data-mv="' + i + '" data-d="-1"' +
+              (i === 0 ? ' disabled' : '') + ' title="往前移">↑</button>' +
+            '<button type="button" class="mv" data-mv="' + i + '" data-d="1"' +
+              (i === examNames.length - 1 ? ' disabled' : '') + ' title="往后移">↓</button>' +
+          '</span>' +
+        '</div>').join('');
     }
+
+    function selectedExams() {
+      return examNames.filter((_, i) => examChecked[i]);
+    }
+
+    // ↑↓ 调顺序：名字和勾选状态一起换，然后重画
+    examList.addEventListener('click', (ev) => {
+      const btn = ev.target.closest ? ev.target.closest('button.mv') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      const i = Number(btn.dataset.mv), d = Number(btn.dataset.d), j = i + d;
+      if (j < 0 || j >= examNames.length) return;
+      const nm = examNames[i]; examNames[i] = examNames[j]; examNames[j] = nm;
+      const ck = examChecked[i]; examChecked[i] = examChecked[j]; examChecked[j] = ck;
+      paintExams();
+    });
 
     // 至少留一场：取消到最后一个就自动勾回来，并提示
     examList.addEventListener('change', (ev) => {
       const el = ev.target;
       if (!el.matches || !el.matches('input[type="checkbox"]')) return;
+      const i = Number(el.dataset.i);
+      if (!Number.isNaN(i)) examChecked[i] = el.checked;
       if (!examList.querySelector('input[type="checkbox"]:checked')) {
         el.checked = true;
+        if (!Number.isNaN(i)) examChecked[i] = true;
         examWarn.hidden = false;
       } else {
         examWarn.hidden = true;
