@@ -26,8 +26,9 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from store import (delete_exam, delete_past_cache, export_past,
-                   history_exams, list_exams_many)
+from store import (check_same_name, delete_exam, delete_past_cache,
+                   export_past, history_exams, list_exams_many,
+                   rename_exam_in_file)
 from validate import check_file
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -249,6 +250,17 @@ async def api_check(
         "warnings": all_warnings,
         "exams": exams,
     }
+
+    # 同名场次核对：上传的场次里，库里已经有同名的，内容一样就静默覆盖，
+    # 不一样要提醒老师「可能不是同一场，可以改名」。
+    existing = []
+    if ok:
+        for name in exams:
+            info = check_same_name(saved_paths, name)
+            if info.get("status") in ("same", "diff"):
+                existing.append({"name": name, **info})
+    if existing:
+        resp["existing"] = existing
     if past_names:
         resp["past_ok"] = past_ok
     if len(file_results) == 1:
@@ -391,6 +403,38 @@ async def api_run(request: Request):
             {"ok": False, "errors": ["没找到逻辑层 core_run.py（应该在 %s）" % PROJECT_ROOT]},
             status_code=500,
         )
+
+    # 改名：体检时提示「库里已有同名但内容不同」，老师选了个新名字。
+    # 直接把上传文件里这一场的「考试」列改掉（原地改，目录里不会留下两份同名数据）。
+    rename_map = body.get("rename")
+    if isinstance(rename_map, dict) and rename_map:
+        if os.path.isdir(path):
+            targets = [os.path.join(path, fn) for fn in os.listdir(path)
+                       if fn.lower().endswith((".xlsx", ".xlsm", ".csv"))]
+        else:
+            targets = [path]
+        for old_name, new_name in rename_map.items():
+            old_name = str(old_name or "").strip()
+            new_name = str(new_name or "").strip()
+            if not old_name or not new_name or old_name == new_name:
+                continue
+            changed = False
+            for f in targets:
+                try:
+                    if old_name not in list_exams_many([f]):
+                        continue
+                    rename_exam_in_file(f, old_name, new_name, f)
+                    changed = True
+                except Exception as e:  # noqa: BLE001 - 改不了就直接告诉老师
+                    return JSONResponse(
+                        {"ok": False, "errors": ["[改名 %s→%s] %s" % (old_name, new_name, str(e) or "失败")]},
+                        status_code=400,
+                    )
+            if not changed:
+                return JSONResponse(
+                    {"ok": False, "errors": ["这份表里没有「%s」这一场，没法改名" % old_name]},
+                    status_code=400,
+                )
 
     # 往期成绩：导出后复制进这次的数据目录，再照常 scan_dir（多几个文件不影响逻辑层）。
     # 传了往期就必须用目录当数据源，否则单文件模式下 core_run 读不到复制进去的往期表。

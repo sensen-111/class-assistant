@@ -359,3 +359,15 @@ table th { background: #f8fafc; width: 34%; color: var(--muted); font-weight: 50
   color: var(--bad);
 }
 .exam-tag{flex:none;font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 5px;line-height:18px;margin-left:6px;}
+/* 同名场次核对 */
+.existing-item{margin:12px 0 0;padding:10px 12px;border-radius:6px;font-size:13px;line-height:1.6;}
+.existing-same{background:#f3f8f4;color:#2f6b45;border:1px solid #d6e9dc;}
+.existing-diff{background:#fdf7ee;color:#7a4a12;border:1px solid #f0dcbe;}
+.existing-diff p{margin:0 0 8px;}
+.rename-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}
+.rename-row input{flex:1 1 220px;min-width:160px;padding:6px 8px;border:1px solid #d8c7a8;border-radius:5px;font-size:13px;font-family:inherit;}
+.rename-row button{flex:none;padding:6px 12px;border-radius:5px;border:1px solid #d8c7a8;background:#fff;cursor:pointer;font-size:13px;font-family:inherit;}
+.rename-row button:hover{background:#faf3e6;}
+.rename-say{font-size:12px;}
+.rename-ok{color:#2f6b45;}
+.rename-bad{color:#b3261e;}

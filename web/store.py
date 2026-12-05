@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -329,3 +330,180 @@ def delete_past_cache(name: str) -> bool:
 def delete_exam(name: str) -> int:
     """删掉库里一整场，返回删掉的分数条数（0 = 库里没这场）。"""
     return _db().delete_exam((name or "").strip())
+
+
+# ---------------------------------------------------------------------------
+# 同名场次核对：上传的这场，库里是不是已经有、内容一不一样
+# ---------------------------------------------------------------------------
+
+_META_KEYS = ("学号", "姓名", "考试", "班级", "考号", "_满分")   # 最后一个就是 loader.FULL_KEY
+
+
+def _cells_of_rows(rows, exam_name):
+    """从 loader 读出来的行里，挑出某一场的 {学号: {科目: 分数}}。"""
+    cells = {}
+    for r in rows or []:
+        if (r.get("考试") or "").strip() != exam_name:
+            continue
+        sid = (r.get("学号") or "").strip() or (r.get("姓名") or "").strip()
+        if not sid:
+            continue
+        one = {}
+        for k, v in r.items():
+            if k in _META_KEYS:
+                continue
+            if v is None or v == "":
+                continue
+            try:
+                one[k] = float(v)
+            except (TypeError, ValueError):
+                continue
+        cells[sid] = one
+    return cells
+
+
+def _cells_of_db(exam_name):
+    """库里某一场的 {学号: {科目: 分数}}（缺考不存在于 scores 表）。"""
+    con = _db().connect()
+    try:
+        cur = con.execute(
+            "SELECT sc.sid, sc.subject, sc.score FROM scores sc"
+            " JOIN exams e ON e.id = sc.exam_id WHERE e.name = ?",
+            (exam_name,),
+        )
+        cells = {}
+        for sid, subject, score in cur.fetchall():
+            cells.setdefault(sid, {})[subject] = None if score is None else float(score)
+        return cells
+    finally:
+        con.close()
+
+
+def _diff_cells(a, b):
+    """两份 {sid:{subj:score}} 有几处不一样：学号差集 + 共同学号的科目差集。"""
+    n = len(set(a) ^ set(b))
+    for sid in set(a) & set(b):
+        left, right = a[sid], b[sid]
+        for subj in set(left) | set(right):
+            x, y = left.get(subj), right.get(subj)
+            if x is None and y is None:
+                continue
+            if x is None or y is None or abs(x - y) > 1e-9:
+                n += 1
+    return n
+
+
+def check_same_name(paths, exam_name):
+    """上传的这场在库里是否已有同名场次，内容是否一致。
+
+    返回 {"status": "new"|"same"|"diff", "upload_rows": N, "db_rows": M,
+          "diff_cells": K}：
+      new  —— 库里没有，正常新增
+      same —— 有且内容完全一致，直接以这次为准覆盖（无需老师干预）
+      diff —— 有但内容不同，可能不是同一场，让老师决定改名还是覆盖
+    """
+    name = (exam_name or "").strip()
+    if not name:
+        return {"status": "new", "upload_rows": 0, "db_rows": 0, "diff_cells": 0}
+    try:
+        db_cells = _cells_of_db(name)
+    except Exception:  # noqa: BLE001 - 库读不了就当没有，不能让体检整个失败
+        return {"status": "new", "upload_rows": 0, "db_rows": 0, "diff_cells": 0}
+    if not db_cells:
+        return {"status": "new", "upload_rows": 0, "db_rows": 0, "diff_cells": 0}
+
+    up_cells = {}
+    for p in paths or []:
+        try:
+            rows = _loader().load_rows(p)
+        except (Exception, SystemExit):  # noqa: BLE001
+            continue
+        for sid, one in _cells_of_rows(rows, name).items():
+            up_cells.setdefault(sid, {}).update(one)
+    if not up_cells:
+        # 这份表里其实没有这场（可能是往期名），谈不上冲突
+        return {"status": "new", "upload_rows": 0, "db_rows": len(db_cells), "diff_cells": 0}
+
+    diff = _diff_cells(up_cells, db_cells)
+    return {
+        "status": "same" if diff == 0 else "diff",
+        "upload_rows": len(up_cells),
+        "db_rows": len(db_cells),
+        "diff_cells": diff,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 改名：把「考试」列里的旧场次名换成新名，另存一份到 dst
+# ---------------------------------------------------------------------------
+
+def rename_exam_in_file(src, old, new, dst):
+    """把 src 里 old 这一场的场次名改成 new，结果写到 dst。
+
+    - xlsx/xlsm：找表头里的「考试」列，逐行改值；文件根本没有「考试」列时，
+      场次名来自文件名，那就只改落盘的文件名（dst 由调用方给）。
+    - csv：同上，按行改。
+    返回 dst。
+    """
+    old = (old or "").strip()
+    new = (new or "").strip()
+    if not old or not new or old == new:
+        raise ValueError("改名前后不能为空、也不能相同")
+
+    ext = os.path.splitext(src)[1].lower()
+    if ext in (".xlsx", ".xlsm"):
+        from openpyxl import load_workbook
+        wb = load_workbook(src)
+        hit = False
+        for ws in wb.worksheets:
+            head_row = None
+            col = None
+            for i, row in enumerate(ws.iter_rows(min_row=1, max_row=15, values_only=True), 1):
+                names = [str(c).strip() if c is not None else "" for c in row]
+                if "考试" in names:
+                    head_row, col = i, names.index("考试") + 1
+                    break
+            if head_row is None:
+                continue
+            for r in range(head_row + 1, ws.max_row + 1):
+                cur = ws.cell(row=r, column=col).value
+                if cur is not None and str(cur).strip() == old:
+                    ws.cell(row=r, column=col).value = new
+                    hit = True
+        if not hit:
+            # 没有「考试」列，或列里没这个值：场次名来自文件名，改文件名即可
+            wb.close()
+            shutil.copy2(src, dst)
+            return dst
+        os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+        wb.save(dst)
+        return dst
+
+    if ext == ".csv":
+        import csv
+        with open(src, "r", encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.reader(f))
+        idx = None
+        head_at = None
+        for i, row in enumerate(rows[:15]):
+            names = [str(c).strip() for c in row]
+            if "考试" in names:
+                idx, head_at = names.index("考试"), i
+                break
+        if idx is None:
+            shutil.copy2(src, dst)
+            return dst
+        hit = False
+        for row in rows[head_at + 1:]:
+            if len(row) > idx and str(row[idx]).strip() == old:
+                row[idx] = new
+                hit = True
+        if not hit:
+            shutil.copy2(src, dst)
+            return dst
+        os.makedirs(os.path.dirname(dst) or ".", exist_ok=True)
+        with open(dst, "w", encoding="utf-8-sig", newline="") as f:
+            csv.writer(f).writerows(rows)
+        return dst
+
+    raise ValueError("只支持 xlsx / csv 改场次名，收到的是 %s" % ext)

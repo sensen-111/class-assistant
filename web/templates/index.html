@@ -57,6 +57,7 @@
       <h2>检查结果</h2>
       <div id="verdict"></div>
       <div id="fileSummary" hidden></div>
+      <div id="existing" hidden></div>
       <div id="errors"></div>
       <div id="warnings"></div>
       <div id="info"></div>
@@ -196,6 +197,72 @@
       box.hidden = false;
     }
 
+    // 同名场次核对：库里已有同名场次时告诉老师「覆盖」还是「可能不是同一场，改个名」
+    const existingBox = document.getElementById('existing');
+    let renameMap = {};   // {旧名: 新名}，生成时一起传给后端
+
+    function renderExisting(list) {
+      existingBox.innerHTML = '';
+      if (!list.length) {
+        existingBox.hidden = true;
+        return;
+      }
+      list.forEach(it => {
+        const wrap = document.createElement('div');
+        wrap.className = 'existing-item ' + (it.status === 'diff' ? 'existing-diff' : 'existing-same');
+        if (it.status === 'same') {
+          wrap.textContent = '✓ 库里已有「' + it.name + '」这一场，' + it.db_rows +
+            ' 个人的分数与这次一致 —— 直接生成会以这次的表为准覆盖它。';
+          existingBox.appendChild(wrap);
+          return;
+        }
+        const p = document.createElement('p');
+        p.textContent = '⚠ 库里已有「' + it.name + '」这一场，但内容对不上（库里 ' + it.db_rows +
+          ' 人 / 这次 ' + it.upload_rows + ' 人，' + it.diff_cells +
+          ' 处分数不同）。如果这不是同一场考试，给它换个名字再生成：';
+        wrap.appendChild(p);
+
+        const row = document.createElement('div');
+        row.className = 'rename-row';
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.maxLength = 40;
+        inp.placeholder = '例如「期中（补考）」';
+        inp.value = renameMap[it.name] || '';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = '用这个名字';
+        const say = document.createElement('span');
+        say.className = 'rename-say';
+        btn.addEventListener('click', () => {
+          const val = inp.value.trim();
+          if (!val) {
+            say.className = 'rename-say rename-bad';
+            say.textContent = '先填个名字';
+            return;
+          }
+          if (val === it.name) {
+            say.className = 'rename-say rename-bad';
+            say.textContent = '和原来的名字一样，等于没改';
+            return;
+          }
+          renameMap[it.name] = val;
+          say.className = 'rename-say rename-ok';
+          say.textContent = '✓ 生成时会记成「' + val + '」';
+          // 场次列表里的旧名一起换掉，免得勾选框里还挂着原来的名字
+          uploadNames = uploadNames.map(n => (n === it.name ? val : n));
+          examNames = examNames.map(n => (n === it.name ? val : n));
+          rebuildExamList();
+        });
+        row.appendChild(inp);
+        row.appendChild(btn);
+        row.appendChild(say);
+        wrap.appendChild(row);
+        existingBox.appendChild(wrap);
+      });
+      existingBox.hidden = false;
+    }
+
     function render(data) {
       const ok = data.ok && !(data.errors && data.errors.length);
       document.getElementById('verdict').innerHTML =
@@ -238,6 +305,8 @@
       const rows = Object.keys(info).map(k => '<tr><th>' + esc(k) + '</th><td>' + esc(info[k]) + '</td></tr>');
       if (data.size_kb) rows.unshift('<tr><th>文件大小</th><td>' + data.size_kb + ' KB</td></tr>');
       document.getElementById('info').innerHTML = rows.length ? '<table>' + rows.join('') + '</table>' : '';
+
+      renderExisting(data.existing || []);
 
       resultBox.hidden = false;
       resultBox.scrollIntoView({behavior: 'smooth', block: 'start'});
@@ -480,6 +549,8 @@
           if (picked.length) body.exams = picked;
         }
         body.past = selectedPast();
+        // 体检时老师给同名场次改过的名字（空对象就不带，后端按原名入库）
+        if (Object.keys(renameMap).length) body.rename = renameMap;
         const res = await fetch('/api/run', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
