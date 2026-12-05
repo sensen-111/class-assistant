@@ -250,6 +250,43 @@
   text-overflow: ellipsis;
 }
 .tt-name { flex: 0 0 52px; color: #a9b4c6; font-size: 11.5px; text-align: right; }
+.tt-go {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: #4a6cf7;
+  text-decoration: none;
+}
+.tt-go:hover { text-decoration: underline; }
+
+/* 课表编辑表 */
+.tt-edit-wrap { overflow-x: auto; margin: 10px 0 14px; }
+.tt-edit { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tt-edit th, .tt-edit td { border: 1px solid var(--line); padding: 0; text-align: center; }
+.tt-edit th {
+  background: #f1f5f9;
+  font-weight: 600;
+  padding: 8px 4px;
+  color: #4a5a70;
+  white-space: nowrap;
+}
+.tt-edit td:first-child { width: 130px; }
+.tt-edit .tt-in {
+  width: 100%;
+  border: 0;
+  padding: 8px 6px;
+  font: inherit;
+  text-align: center;
+  background: transparent;
+  color: #25344a;
+  box-sizing: border-box;
+}
+.tt-edit .tt-in:focus { outline: 2px solid #8aa8c8; background: #fff; }
+.tt-edit .tt-c-time .tt-in { font-size: 11.5px; color: #8a97ad; }
+.tt-edit tr.brk td { background: #f8fafc; }
+.tt-edit .tt-c-brk { color: #a9b4c6; font-size: 11.5px; }
+.tpl-link { color: #4a6cf7; font-size: 13px; text-decoration: none; }
+.tpl-link:hover { text-decoration: underline; }
 
 /* ===== 概览：底部大成绩表 ===== */
 .ov-table-wrap {

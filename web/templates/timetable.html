@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block main %}
+<div class="page-head">
+  <h1>课表</h1>
+  <p class="page-sub">填一次用一学期，右边空着就是没课。</p>
+</div>
+
+<div class="card">
+  <h2>导入 Excel</h2>
+  <p class="hint">下载模板照着抄一遍，比在网页上逐格点快。</p>
+  <div class="setup-row">
+    <input type="file" class="file" id="ttFile" accept=".xlsx,.xlsm">
+    <button class="btn-main" id="ttGo">导入</button>
+    <a class="tpl-link" href="/static/课表模板.xlsx" download="课表模板.xlsx">下载模板（.xlsx）</a>
+  </div>
+  <p class="hint" id="ttMsg"></p>
+</div>
+
+<div class="card">
+  <h2>直接填</h2>
+  <p class="hint">点格子填科目，「第一节|8:00-8:40」这种格式第一列已经填好了。</p>
+  <div class="tt-edit-wrap">
+    <table class="tt-edit" id="ttEdit"></table>
+  </div>
+  <div class="setup-actions">
+    <button class="btn-main" id="ttSave">保存</button>
+    <span class="hint" id="ttSaveMsg"></span>
+  </div>
+</div>
+
+<script type="application/json" id="ttInit">{{ tt_json | safe }}</script>
+{% endblock %}
+
+{% block script %}
+<script>
+(function () {
+  var init = {};
+  try { init = JSON.parse(document.getElementById('ttInit').textContent || '{}'); } catch (e) { init = {}; }
+  var COLS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c];
+    });
+  }
+
+  function render(tt) {
+    var rows = (tt && tt.rows) || [];
+    var html = '<thead><tr><th>时间段</th>' +
+      COLS.map(function (c) { return '<th>' + c + '</th>'; }).join('') + '</tr></thead><tbody>';
+    rows.forEach(function (r, i) {
+      var isBreak = !!r.break;
+      html += '<tr data-i="' + i + '"' + (isBreak ? ' class="brk"' : '') + '>'
+        + '<td class="tt-c-time"><input class="tt-in time" value="'
+        + esc(r.time || r.break || '') + '"></td>';
+      if (isBreak) {
+        html += '<td colspan="7" class="tt-c-brk">休息，不用填</td>';
+      } else {
+        var cells = r.cells || [];
+        for (var j = 0; j < 7; j++) {
+          html += '<td><input class="tt-in cell" value="' + esc(cells[j] || '') + '"></td>';
+        }
+      }
+      html += '</tr>';
+    });
+    html += '</tbody>';
+    document.getElementById('ttEdit').innerHTML = html;
+  }
+  render(init);
+
+  document.getElementById('ttSave').addEventListener('click', function () {
+    var rows = [];
+    document.querySelectorAll('#ttEdit tbody tr').forEach(function (tr) {
+      var tEl = tr.querySelector('input.time');
+      var t = (tEl && tEl.value || '').trim();
+      var cells = [];
+      tr.querySelectorAll('input.cell').forEach(function (x) { cells.push(x.value.trim()); });
+      if (!cells.length) { rows.push({ time: t }); }
+      else { rows.push({ time: t, cells: cells }); }
+    });
+    var msg = document.getElementById('ttSaveMsg');
+    msg.textContent = '存…';
+    fetch('/api/timetable/save', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: init.title || '', rows: rows })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      if (j.ok) { msg.textContent = '✓ 存好了，概览右栏「课表」会按今天显示。'; }
+      else { msg.textContent = '✗ ' + (j.error || '保存失败'); }
+    }).catch(function () { msg.textContent = '✗ 网络不通'; });
+  });
+
+  document.getElementById('ttGo').addEventListener('click', function () {
+    var f = document.getElementById('ttFile');
+    var msg = document.getElementById('ttMsg');
+    if (!f.files || !f.files[0]) { msg.textContent = '先选一个 .xlsx 文件'; return; }
+    var fd = new FormData();
+    fd.append('file', f.files[0]);
+    msg.textContent = '读…';
+    fetch('/api/timetable/import', { method: 'POST', body: fd })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (!j.ok) { msg.textContent = '✗ ' + (j.error || '导入失败'); return; }
+        msg.textContent = '✓ 导入了 ' + j.rows + ' 行，刷新看效果';
+        setTimeout(function () { location.reload(); }, 700);
+      })
+      .catch(function () { msg.textContent = '✗ 网络不通'; });
+  });
+})();
+</script>
+{% endblock %}

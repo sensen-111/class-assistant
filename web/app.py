@@ -260,11 +260,112 @@ def _load_timetable():
     return None
 
 
+TT_COLS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
+TT_SLOTS = [
+    "早自习|7:30-7:55", "第一节|8:00-8:40", "第二节|9:10-9:50",
+    "第三节|10:00-10:40", "第四节|10:50-11:30", "第五节|11:40-12:25",
+    "午休", "第六节|14:30-15:10", "第七节|15:20-16:00",
+    "第八节|16:10-16:50", "课管|17:00-17:40", "晚自习|18:50-22:00",
+]
+
+
+def _save_timetable(tt):
+    """老师导入的课表存 data/timetable.json（覆盖仓库里那份示例）。"""
+    path = os.path.join(DATA_DIR, "timetable.json")
+    os.makedirs(DATA_DIR, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(tt, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+    return path
+
+
+def _split_slot(name):
+    """「第一节|8:00-8:40」或「第一节 8:00-8:40」→ ('第一节', '8:00-8:40')。"""
+    import re as _re
+
+    s = (name or "").strip()
+    if "|" in s:
+        a, b = s.split("|", 1)
+        return a.strip(), b.strip()
+    if "\n" in s:
+        a, b = s.split("\n", 1)
+        return a.strip(), b.strip()
+    m = _re.search(r"(\d{1,2}:\d{2}\s*[–\-—~至]\s*\d{1,2}:\d{2})", s)
+    if m:
+        t = m.group(1).replace("—", "–").replace("~", "–").replace("至", "–")
+        t = t.replace("-", "–").replace(" ", "")
+        rest = (s[:m.start()] + " " + s[m.end():]).strip(" 　")
+        return rest, t
+    return s, ""
+
+
+def _parse_timetable(path):
+    """读老师填的课表 xlsx：找到「周一」表头那行，往下每行读 7 个格子。"""
+    import openpyxl
+
+    try:
+        wb = openpyxl.load_workbook(path, data_only=True)
+    except Exception as e:
+        raise SystemExit("这个文件打不开，是不是不是 .xlsx？" + str(e)[:60])
+    ws = wb.active
+    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    if not rows:
+        raise SystemExit("这个文件是空的。")
+    head_i = None
+    for i, r in enumerate(rows[:20]):
+        hits = sum(1 for c in r if c and "周" in str(c))
+        if hits >= 3:
+            head_i = i
+            break
+    if head_i is None:
+        raise SystemExit("没找到「周一 / 周二 …」那一行表头，先用「下载模板」拿到标准格式。")
+    head = [str(c or "").strip() for c in rows[head_i]]
+    c0 = 1
+    for j, h in enumerate(head):
+        if h.startswith("周"):
+            c0 = j
+            break
+    cols = []
+    for j in range(c0, min(c0 + 7, len(head))):
+        cols.append(head[j] or TT_COLS[len(cols)])
+    while len(cols) < 7:
+        cols.append(TT_COLS[len(cols)])
+    title = ""
+    for r in rows[:head_i]:
+        for c in r:
+            if c and str(c).strip():
+                title = str(c).strip()
+                break
+        if title:
+            break
+    out = []
+    for r in rows[head_i + 1:]:
+        name = str(r[0] or "").strip() if r else ""
+        cells = []
+        for j in range(c0, c0 + 7):
+            v = r[j] if j < len(r) else None
+            cells.append("" if v is None else str(v).strip())
+        if not any(cells):
+            a, b = _split_slot(name)
+            t = (a + "|" + b).strip("|")
+            if t and t not in ("时间段", "节次"):
+                out.append({"break": t})
+            continue
+        a, b = _split_slot(name)
+        out.append({"time": (a + "|" + b).strip("|"), "cells": cells})
+    filled = sum(1 for r in out if r.get("cells") and any(r["cells"]))
+    if not filled:
+        raise SystemExit("表里一节课都没填，先在格子里写上科目再导入。")
+    return {"title": title or "班级课表", "cols": cols, "rows": out}
+
+
 def _side_ctx():
     """左栏头像是班主任姓氏的那个字；没填就显示「班」。"""
     prof = _load_profile() or {}
     t = (prof.get("teacher") or "").strip()
     return {"prof": prof, "teacher_char": (t[:1] if t else "班")}
+
 
 
 def _render(request, name, ctx=None):
@@ -291,6 +392,73 @@ def page_overview(request: Request):
         "data_json": data_json,
         "tt_json": json.dumps(tt, ensure_ascii=False) if tt else "",
     })
+
+
+@app.get("/timetable")
+def page_timetable(request: Request):
+    profile = _load_profile()
+    if not profile:
+        return RedirectResponse("/setup", status_code=303)
+    tt = _load_timetable()
+    if not tt:
+        tt = {"title": "班级课表", "cols": TT_COLS,
+              "rows": [{"time": s} for s in TT_SLOTS]}
+    return _render(request, "timetable.html", {
+        "nav": "",
+        "tt_json": json.dumps(tt, ensure_ascii=False),
+    })
+
+
+@app.post("/api/timetable/import")
+async def api_timetable_import(file: UploadFile = File(...)):
+    stamp = datetime.now().strftime("%Y%m%d%H%M%S")
+    d = os.path.join(DATA_DIR, "uploads", "tt-" + stamp)
+    os.makedirs(d, exist_ok=True)
+    fn = os.path.basename(file.filename or "timetable.xlsx")
+    path = os.path.join(d, fn)
+    with open(path, "wb") as f:
+        f.write(await file.read())
+    try:
+        tt = _parse_timetable(path)
+    except SystemExit as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "课表读不出来：" + str(e)[:120]},
+                            status_code=500)
+    _save_timetable(tt)
+    return {"ok": True, "title": tt.get("title", ""), "rows": len(tt["rows"])}
+
+
+@app.post("/api/timetable/save")
+async def api_timetable_save(request: Request):
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求格式不对"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"ok": False, "error": "请求格式不对"}, status_code=400)
+    rows = body.get("rows") or []
+    if not isinstance(rows, list):
+        return JSONResponse({"ok": False, "error": "数据格式不对"}, status_code=400)
+    out = []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        t = str(r.get("time") or "").strip()
+        cells = [str(c or "").strip() for c in (r.get("cells") or [])][:7]
+        while len(cells) < 7:
+            cells.append("")
+        if not any(cells):
+            if t:
+                out.append({"break": t})
+            continue
+        out.append({"time": t, "cells": cells})
+    if not out:
+        return JSONResponse({"ok": False, "error": "一格都没填"}, status_code=400)
+    tt = {"title": str(body.get("title") or "").strip() or "班级课表",
+          "cols": TT_COLS, "rows": out}
+    _save_timetable(tt)
+    return {"ok": True, "rows": len(out)}
 
 
 @app.get("/import")
