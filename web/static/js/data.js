@@ -20,7 +20,7 @@ function esc(s) {
 
 function paintExams() {
   examList.innerHTML = examNames.map((name, i) =>
-    '<div class="exam-item">' +
+    '<div class="exam-item" data-i="' + i + '">' +
       '<input type="checkbox" data-i="' + i + '"' + (examChecked[i] ? ' checked' : '') + '>' +
       '<span class="exam-name">' + esc(name) + '</span>' +
       '<span class="exam-move">' +
@@ -32,6 +32,61 @@ function paintExams() {
       '<button type="button" class="exam-del" data-del="' + i + '" title="从成绩库删掉">删除</button>' +
     '</div>').join('');
 }
+
+// 右键改名：把名字就地变成输入框，回车存、Esc 取消、点别处也算存
+function startRename(item, i) {
+  const nameSpan = item.querySelector('.exam-name');
+  if (!nameSpan || item.querySelector('.rename-input')) return;
+  const old = examNames[i];
+  const inp = document.createElement('input');
+  inp.className = 'rename-input';
+  inp.value = old;
+  inp.maxLength = 30;
+  nameSpan.replaceWith(inp);
+  inp.focus();
+  inp.select();
+
+  let done = false;
+  const finish = async (save) => {
+    if (done) return;
+    done = true;
+    const nv = (inp.value || '').trim();
+    if (!save || !nv || nv === old) { paintExams(); return; }
+    try {
+      const r = await fetch('/api/rename-exam', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({old: old, new: nv})
+      });
+      const d = await r.json();
+      if (d && d.ok) {
+        examNames[i] = nv;
+        paintExams();
+      } else {
+        alert((d && d.error) || '改名失败');
+        paintExams();
+      }
+    } catch (e) {
+      alert('改名请求失败：' + e);
+      paintExams();
+    }
+  };
+
+  inp.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+    if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+  });
+  inp.addEventListener('blur', () => finish(true));
+}
+
+examList.addEventListener('contextmenu', (ev) => {
+  const item = ev.target.closest ? ev.target.closest('.exam-item') : null;
+  if (!item) return;
+  ev.preventDefault();
+  const i = Number(item.dataset.i);
+  if (Number.isNaN(i)) return;
+  startRename(item, i);
+});
 
 function selected() {
   return examNames.filter((_, i) => examChecked[i]);

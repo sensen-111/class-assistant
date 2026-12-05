@@ -322,7 +322,9 @@ if len(trend) >= 2:
 
 result = {
     "meta": {
-        "班级": rows[0].get("班级", "").strip() or "未填写班级",
+        "班级": (rows[0].get("班级", "").strip()
+                 or os.environ.get("CLASSDASH_KLASS", "").strip()
+                 or "未填写班级"),
         "考试": exams, "人数": len(info), "科目": subjects,
         "缺考记录数": len(missing), "满分": full,
         "各科满分": {s: subj_full.get(s, 100) for s in subjects},

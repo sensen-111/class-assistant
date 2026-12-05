@@ -27,7 +27,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ingest import ingest
-from store import (check_same_name, delete_exam, delete_past_cache,
+from store import (_db, check_same_name, delete_exam, delete_past_cache,
                    export_past, history_exams, list_exams_many,
                    rename_exam_in_file)
 from validate import check_file
@@ -226,21 +226,49 @@ def page_reports(request: Request, tab: str = "report"):
 
 @app.get("/setup")
 def page_setup(request: Request):
-    return templates.TemplateResponse(request, "setup.html", {"nav": ""})
+    profile = _load_profile()
+    stats = {}
+    if profile:
+        try:
+            stats = _db().class_stats()
+        except Exception:  # noqa: BLE001  库还没建就当没有
+            stats = {}
+    return templates.TemplateResponse(request, "setup.html", {
+        "nav": "", "profile": profile, "stats": stats,
+    })
 
 
 @app.post("/api/profile")
 def api_profile(grade: str = Form(default=""), klass: str = Form(default=""),
-                school: str = Form(default="")):
+                school: str = Form(default=""), teacher: str = Form(default="")):
     grade = (grade or "").strip()
     klass = (klass or "").strip()
     if not grade or not klass:
         return RedirectResponse("/setup", status_code=303)
     os.makedirs(DATA_DIR, exist_ok=True)
     with open(PROFILE_PATH, "w", encoding="utf-8") as f:
-        json.dump({"grade": grade, "klass": klass, "school": (school or "").strip()},
+        json.dump({"grade": grade, "klass": klass, "school": (school or "").strip(),
+                   "teacher": (teacher or "").strip()},
                   f, ensure_ascii=False, indent=2)
-    return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/setup", status_code=303)
+
+
+@app.post("/api/rename-exam")
+async def api_rename_exam(request: Request):
+    """给库里的一场考试改名（已有数据列表右键触发）。"""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        body = {}
+    old = str((body or {}).get("old") or "").strip()
+    new = str((body or {}).get("new") or "").strip()
+    if not old or not new:
+        return JSONResponse({"ok": False, "error": "名字不能空着"}, status_code=400)
+    cnt, err = _db().rename_exam(old, new)
+    if err:
+        return JSONResponse({"ok": False, "error": err}, status_code=400)
+    delete_past_cache(old)       # 旧名字的导出缓存没用了
+    return {"ok": True, "old": old, "new": new, "renamed": cnt}
 
 
 @app.post("/api/check")
@@ -510,6 +538,11 @@ def _run_core(run_src, want_exams):
         extra_args.append("--order=%s" % ",".join(want_exams))
 
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    # 报告封面要印「高二 3 班」这一行：表里没「班级」列时用它兜底
+    prof = _load_profile() or {}
+    klass_line = " ".join(x for x in (prof.get("grade", ""), prof.get("klass", "")) if x).strip()
+    if klass_line:
+        env["CLASSDASH_KLASS"] = klass_line
     t0 = time.time()
     try:
         proc = subprocess.run(

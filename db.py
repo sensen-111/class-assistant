@@ -208,6 +208,49 @@ def delete_exam(name):
     return n
 
 
+def class_stats():
+    """班级基本情况：有多少人、考过几场、涉及几科（首页班级卡片用）。"""
+    out = {"students": 0, "exams": 0, "subjects": 0}
+    try:
+        con = connect()
+        cur = con.cursor()
+        cur.execute("SELECT COUNT(*) FROM students")
+        out["students"] = (cur.fetchone() or [0])[0]
+        cur.execute("SELECT COUNT(*) FROM exams")
+        out["exams"] = (cur.fetchone() or [0])[0]
+        cur.execute("SELECT COUNT(DISTINCT subject) FROM scores")
+        out["subjects"] = (cur.fetchone() or [0])[0]
+        con.close()
+    except Exception:  # noqa: BLE001  库还没建好就当空班
+        pass
+    return out
+
+
+def rename_exam(old, new):
+    """给一场考试改名，返回 (改了几场, 出错说明)。
+
+    老师常见诉求：两份表都叫「周考」，入库后想分清「周考（10.18）」「周考（11.2）」；
+    或者第一次起了个潦草的名字想改顺。分数行靠 exam_id 关联，改 name 就够。
+    """
+    o = (old or "").strip()
+    n = (new or "").strip()
+    if not o or not n:
+        return 0, "名字不能空着"
+    if o == n:
+        return 0, "新名字和原来一样"
+    con = connect()
+    cur = con.cursor()
+    cur.execute("SELECT COUNT(*) FROM exams WHERE name=?", (n,))
+    if (cur.fetchone() or [0])[0]:
+        con.close()
+        return 0, f"库里已经有一场叫「{n}」了，换个名字"
+    cur.execute("UPDATE exams SET name=? WHERE name=?", (n, o))
+    cnt = cur.rowcount or 0
+    con.commit()
+    con.close()
+    return cnt, ("" if cnt else f"库里没有「{o}」这场")
+
+
 def reset():
     """清库：换班/换学期、或测试数据污染时用"""
     con = connect()

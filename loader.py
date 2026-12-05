@@ -15,6 +15,8 @@ ID_COLS = {"姓名", "学号", "考试", "班级", "考号", "序号", "备注",
 FULL_KEY = "_满分"
 
 _RE_SCORE = re.compile(r"^(.+?)成绩\s*/\s*共\s*(\d+)\s*分$")
+# 老师自己写表时更爱用「数学/150分」「数学/150」这种短写法，也认
+_RE_SCORE2 = re.compile(r"^(.+?)\s*/\s*(\d+)\s*分?$")
 
 
 def _bad_header(path, extra=""):
@@ -90,7 +92,7 @@ def _col_kind(h):
         return ("id", s)
     if s.startswith("总分") or "排名" in s:
         return ("drop", None)
-    m = _RE_SCORE.match(s)
+    m = _RE_SCORE.match(s) or _RE_SCORE2.match(s)
     if m:
         return ("subj", (m.group(1).strip(), int(m.group(2))))
     return ("subj", (s, 100))

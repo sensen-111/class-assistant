@@ -415,3 +415,79 @@ table th { background: #f8fafc; width: 34%; color: var(--muted); font-weight: 50
   font-variant-numeric: tabular-nums;
   color: var(--muted);
 }
+
+/* ── 交互手感：悬停给出反应，点下去弹一下 ───────────────────── */
+button {
+  transition: filter .15s ease, box-shadow .15s ease, transform .08s ease;
+}
+button:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 3px 10px rgba(27, 58, 92, .2);
+}
+button:active:not(:disabled) {
+  transform: scale(.96);
+  box-shadow: none;
+  filter: brightness(.96);
+}
+
+.file {
+  transition: border-color .15s ease, background .15s ease, box-shadow .15s ease;
+}
+.file:hover {
+  border-color: #8aa8c8;
+  background: #f3f8fd;
+  box-shadow: 0 2px 8px rgba(27, 58, 92, .08);
+}
+.file:active { transform: scale(.995); }
+
+/* ── 班级信息卡（班级设置页） ──────────────────────────────── */
+.class-card { padding: 20px 22px; }
+.cc-name {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.cc-meta {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cc-nums {
+  display: flex;
+  gap: 22px;
+  margin-top: 14px;
+}
+.cc-nums span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.cc-nums b {
+  font-size: 19px;
+  color: var(--brand);
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+/* 表单排成一行，按钮和输入框垂直居中对齐 */
+.setup-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.setup-grid .setup-row { margin: 0; }
+.setup-actions { margin: 0; display: flex; align-items: center; }
+.setup-actions .btn-main { padding: 9px 22px; }
+
+/* 右键改名时的就地输入框 */
+.rename-input {
+  flex: 1;
+  min-width: 120px;
+  padding: 5px 9px;
+  font-size: 14px;
+  border: 1px solid var(--brand);
+  border-radius: 6px;
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(27, 58, 92, .1);
+}

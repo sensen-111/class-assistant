@@ -1,30 +1,53 @@
 {% extends "base.html" %}
-{% block title %}先认识一下 · 班级小助手{% endblock %}
+{% block title %}{{ '您的班级' if profile else '添加您的班级' }} · 班级小助手{% endblock %}
 {% block main %}
 <div class="page-head">
-  <h1>先认识一下</h1>
-  <p>这三项只用来给报告起名和写抬头，随时可以改。</p>
+  <h1>{% if profile %}您的班级{% else %}添加您的班级{% endif %}</h1>
 </div>
 
+{% if profile %}
+<section class="card class-card">
+  <div class="cc-left">
+    <div class="cc-name">{{ profile.grade }} {{ profile.klass }}</div>
+    <div class="cc-meta">
+      {% if profile.school %}{{ profile.school }} · {% endif %}
+      {% if profile.teacher %}班主任 {{ profile.teacher }} · {% endif %}
+      {{ stats.students or 0 }} 名学生
+    </div>
+    <div class="cc-nums">
+      <span><b>{{ stats.exams or 0 }}</b> 场考试</span>
+      <span><b>{{ stats.subjects or 0 }}</b> 个科目</span>
+    </div>
+  </div>
+</section>
+{% endif %}
+
 <form method="post" action="/api/profile" class="card">
-  <h2>你的班级</h2>
-
-  <p class="setup-row">
-    <label for="grade">年级</label>
-    <input id="grade" name="grade" maxlength="20" placeholder="例如 高二" required>
-  </p>
-  <p class="setup-row">
-    <label for="klass">班级</label>
-    <input id="klass" name="klass" maxlength="30" placeholder="例如 3 班" required>
-  </p>
-  <p class="setup-row">
-    <label for="school">学校<em>选填</em></label>
-    <input id="school" name="school" maxlength="40" placeholder="例如 xx省xx学校">
-  </p>
-
-  <p style="margin-top:18px">
-    <button type="submit" class="btn-main">保存，开始用</button>
-  </p>
-  <p class="small">这些信息只存在本机 <code>web/data/profile.json</code> 里，不会外传。</p>
+  <h2>{% if profile %}改一改{% else %}填一下班级信息{% endif %}</h2>
+  <div class="setup-grid">
+    <p class="setup-row">
+      <label for="grade">年级</label>
+      <input id="grade" name="grade" maxlength="20" placeholder="例如 高二" required
+             value="{{ profile.grade|e if profile else '' }}">
+    </p>
+    <p class="setup-row">
+      <label for="klass">班级</label>
+      <input id="klass" name="klass" maxlength="30" placeholder="例如 3 班" required
+             value="{{ profile.klass|e if profile else '' }}">
+    </p>
+    <p class="setup-row">
+      <label for="teacher">班主任<em>选填</em></label>
+      <input id="teacher" name="teacher" maxlength="20" placeholder="例如 王老师"
+             value="{{ profile.teacher|e if profile and profile.teacher else '' }}">
+    </p>
+    <p class="setup-row">
+      <label for="school">学校<em>选填</em></label>
+      <input id="school" name="school" maxlength="40" placeholder="例如 xx省xx学校"
+             value="{{ profile.school|e if profile and profile.school else '' }}">
+    </p>
+    <p class="setup-actions">
+      <button type="submit" class="btn-main">保存</button>
+    </p>
+  </div>
 </form>
 {% endblock %}
