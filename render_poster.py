@@ -27,6 +27,7 @@ A = json.load(open(SRC, encoding="utf-8"))
 meta = A["meta"]
 exams = meta["考试"]
 last = exams[-1]
+first = exams[0]
 ls = A["exam_stats"][last]
 ss = ls["科目"]
 best = max(ss, key=lambda s: ss[s]["平均分"])
