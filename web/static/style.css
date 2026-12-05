@@ -369,5 +369,9 @@ table th { background: #f8fafc; width: 34%; color: var(--muted); font-weight: 50
 .rename-row button{flex:none;padding:6px 12px;border-radius:5px;border:1px solid #d8c7a8;background:#fff;cursor:pointer;font-size:13px;font-family:inherit;}
 .rename-row button:hover{background:#faf3e6;}
 .rename-say{font-size:12px;}
+.rename-say.rename-ok{color:#2f6b45;}
+.rename-say.rename-bad{color:#a33;}
+.rename-row button.mini{border-color:#d8c7a8;background:#fff;}
+.rename-row button.mini.on{background:#1b3a5c;border-color:#1b3a5c;color:#fff;}
 .rename-ok{color:#2f6b45;}
 .rename-bad{color:#b3261e;}

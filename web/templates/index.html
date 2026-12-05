@@ -200,6 +200,7 @@
     // 同名场次核对：库里已有同名场次时告诉老师「覆盖」还是「可能不是同一场，改个名」
     const existingBox = document.getElementById('existing');
     let renameMap = {};   // {旧名: 新名}，生成时一起传给后端
+    let overwriteMap = {};  // {旧名: true}，选「覆盖库里那场」的
 
     function renderExisting(list) {
       existingBox.innerHTML = '';
@@ -219,11 +220,30 @@
         const p = document.createElement('p');
         p.textContent = '⚠ 库里已有「' + it.name + '」这一场，但内容对不上（库里 ' + it.db_rows +
           ' 人 / 这次 ' + it.upload_rows + ' 人，' + it.diff_cells +
-          ' 处分数不同）。如果这不是同一场考试，给它换个名字再生成：';
+          ' 处分数不同）。请选一个再生成：';
         wrap.appendChild(p);
+
+        const say = document.createElement('span');
+        say.className = 'rename-say';
 
         const row = document.createElement('div');
         row.className = 'rename-row';
+        const btnOver = document.createElement('button');
+        btnOver.type = 'button';
+        btnOver.className = 'mini';
+        btnOver.textContent = '覆盖库里那场';
+        const btnName = document.createElement('button');
+        btnName.type = 'button';
+        btnName.className = 'mini';
+        btnName.textContent = '换个名字';
+        row.appendChild(btnOver);
+        row.appendChild(btnName);
+        wrap.appendChild(row);
+
+        // 改名用的输入行，点了「换个名字」才露出来
+        const nameRow = document.createElement('div');
+        nameRow.className = 'rename-row';
+        nameRow.hidden = true;
         const inp = document.createElement('input');
         inp.type = 'text';
         inp.maxLength = 40;
@@ -232,8 +252,29 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = '用这个名字';
-        const say = document.createElement('span');
-        say.className = 'rename-say';
+        nameRow.appendChild(inp);
+        nameRow.appendChild(btn);
+        wrap.appendChild(nameRow);
+        wrap.appendChild(say);
+
+        btnOver.addEventListener('click', () => {
+          delete renameMap[it.name];
+          delete overwriteMap[it.name];
+          overwriteMap[it.name] = true;
+          nameRow.hidden = true;
+          btnOver.classList.add('on');
+          btnName.classList.remove('on');
+          say.className = 'rename-say rename-ok';
+          say.textContent = '✓ 会用这次的表覆盖库里的「' + it.name + '」';
+        });
+        btnName.addEventListener('click', () => {
+          delete overwriteMap[it.name];
+          if (!(renameMap[it.name])) say.textContent = '';
+          nameRow.hidden = false;
+          btnName.classList.add('on');
+          btnOver.classList.remove('on');
+          inp.focus();
+        });
         btn.addEventListener('click', () => {
           const val = inp.value.trim();
           if (!val) {
@@ -246,18 +287,27 @@
             say.textContent = '和原来的名字一样，等于没改';
             return;
           }
+          delete overwriteMap[it.name];
           renameMap[it.name] = val;
           say.className = 'rename-say rename-ok';
-          say.textContent = '✓ 生成时会记成「' + val + '」';
+          say.textContent = '✓ 生成时会记成「' + val + '」，库里的「' + it.name + '」保留';
           // 场次列表里的旧名一起换掉，免得勾选框里还挂着原来的名字
           uploadNames = uploadNames.map(n => (n === it.name ? val : n));
           examNames = examNames.map(n => (n === it.name ? val : n));
           rebuildExamList();
         });
-        row.appendChild(inp);
-        row.appendChild(btn);
-        row.appendChild(say);
-        wrap.appendChild(row);
+
+        // 重新体检后把上次的选择显示出来
+        if (overwriteMap[it.name]) {
+          btnOver.classList.add('on');
+          say.className = 'rename-say rename-ok';
+          say.textContent = '✓ 会用这次的表覆盖库里的「' + it.name + '」';
+        } else if (renameMap[it.name]) {
+          btnName.classList.add('on');
+          nameRow.hidden = false;
+          say.className = 'rename-say rename-ok';
+          say.textContent = '✓ 生成时会记成「' + renameMap[it.name] + '」，库里的「' + it.name + '」保留';
+        }
         existingBox.appendChild(wrap);
       });
       existingBox.hidden = false;
@@ -538,6 +588,16 @@
       if (!lastCheck) return;
       const btn = document.getElementById('run');
       const status = document.getElementById('runstatus');
+      // 库里已有同名但内容不同的场次：必须选「覆盖」或「换个名字」，不选不放行
+      const undecided = (lastCheck.existing || [])
+        .filter(it => it.status === 'diff' && !renameMap[it.name] && !overwriteMap[it.name])
+        .map(it => it.name);
+      if (undecided.length) {
+        status.textContent = '✗ 「' + undecided.join('、') +
+          '」库里已有但内容不同，先在上面选「覆盖库里那场」或「换个名字」。';
+        existingBox.scrollIntoView({behavior: 'smooth', block: 'center'});
+        return;
+      }
       btn.disabled = true;
       btn.textContent = '生成中…';
       status.textContent = '正在跑：入库 → 计算 → 三份产物，大约几秒。';
@@ -551,6 +611,8 @@
         body.past = selectedPast();
         // 体检时老师给同名场次改过的名字（空对象就不带，后端按原名入库）
         if (Object.keys(renameMap).length) body.rename = renameMap;
+        // 老师选了「覆盖库里那场」的，明示后端可以盖掉库里的旧数据
+        if (Object.keys(overwriteMap).length) body.confirm_overwrite = Object.keys(overwriteMap);
         const res = await fetch('/api/run', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},

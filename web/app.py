@@ -404,6 +404,30 @@ async def api_run(request: Request):
             status_code=500,
         )
 
+    # 覆盖确认：库里同名但内容不同的场次，老师必须在体检那一步明确选一个 ——
+    # 选「覆盖库里那场」就传 confirm_overwrite=[名字]，选「换个名字」就传 rename。
+    # 两个都没有说明他没做选择，这里直接拦住，免得闷头把库里的数据盖掉。
+    _confirm = body.get("confirm_overwrite")
+    if isinstance(_confirm, str):
+        _confirm = [_confirm]
+    confirm_set = {str(x).strip() for x in (_confirm or []) if str(x).strip()}
+    _rm = body.get("rename") if isinstance(body.get("rename"), dict) else {}
+    undecided = []
+    for _name in list_exams_many([path]):
+        try:
+            _same = check_same_name([path], _name)
+        except Exception:  # noqa: BLE001 - 查不到就当没有历史，不拦人
+            continue
+        if _same.get("status") == "diff" and _name not in confirm_set and _name not in _rm:
+            undecided.append(_name)
+    if undecided:
+        return JSONResponse(
+            {"ok": False, "errors": [
+                "「%s」库里已有同名场次但内容不同，请先在上面选「覆盖库里那场」或「换个名字」再生成"
+                % "、".join(undecided)]},
+            status_code=400,
+        )
+
     # 改名：体检时提示「库里已有同名但内容不同」，老师选了个新名字。
     # 直接把上传文件里这一场的「考试」列改掉（原地改，目录里不会留下两份同名数据）。
     rename_map = body.get("rename")
