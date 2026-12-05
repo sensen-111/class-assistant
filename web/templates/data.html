@@ -3,34 +3,38 @@
 {% block main %}
 <div class="page-head">
   <h1>已有数据</h1>
-  <p>分析过的场次都留在这里。想拿它们做对比，去「导入成绩」勾上就行。</p>
+  <p>勾上要分析的场次，排好顺序，生成三份报告。以前分析过的场次也在这里。</p>
 </div>
 
-{% if exams %}
-<div class="card">
-  <h2>成绩</h2>
-  <div class="past-list">
-    {% for e in exams %}
-    <div class="past-item">
-      <span class="past-name">{{ e.name }}</span>
-      <span class="past-meta">{{ e.people if e.people is not none else '?' }} 人 · {{ e.subjects if e.subjects is not none else '?' }} 科</span>
-      {% if e.fulls is none %}<span class="past-unknown">满分未知</span>{% endif %}
-    </div>
-    {% endfor %}
-  </div>
-  <p class="small">删除功能暂时还留在「导入成绩」页的往期列表里，M7 会搬过来。</p>
-</div>
+    <section class="card">
+      <h2>成绩库</h2>
+      <p class="exam-tip">默认全选。取消勾选的场次不会出现在报告里。</p>
+      <div class="exam-list" id="examList"></div>
+      <p class="exam-order-tip">顺序不对可以用箭头调 —— 报告里的场次顺序就按这个来。</p>
+      <p class="exam-warn" id="examWarn" hidden>至少留一场</p>
+      <p class="past-empty" id="empty" hidden>
+        库里还没有成绩。先去「<a href="/import">导入成绩</a>」传一份表。
+      </p>
+    </section>
 
-<div class="card">
-  <h2>试题</h2>
-  <p class="small">错题入库、题库生成试卷 —— 这块要先定「一道题该长什么样」，排在后面单独做。</p>
-</div>
-{% else %}
-<div class="card empty-state">
-  <div class="big">🗂</div>
-  <h2>仓库还是空的</h2>
-  <p>跑完一次分析，场次就会自动存进这里。</p>
-  <a class="btn-main" href="/import">去导入成绩</a>
-</div>
-{% endif %}
+    <section class="card" id="runbox" hidden>
+      <h2>生成报告</h2>
+      <p class="hint">Word 老师版、Word 学生版、家长群长图，三份一起出。</p>
+      <button type="button" id="run">开始生成</button>
+      <p class="small" id="runstatus"></p>
+      <div id="runSummary" class="run-summary" hidden></div>
+      <div id="files"></div>
+      <pre id="log" class="log" hidden></pre>
+    </section>
+
+    <section class="card">
+      <h2>试题</h2>
+      <p class="hint">
+        试题要等「一道题长什么样」定下来再单独开一轮（题干 / 选项 / 答案 / 知识点 / 难度 / 题型）。
+        现在这里先留着位置。
+      </p>
+    </section>
+{% endblock %}
+{% block script %}
+<script src="/static/js/data.js"></script>
 {% endblock %}

@@ -57,6 +57,11 @@ last = exams[-1]
 ls = A["exam_stats"][last]
 ss = ls["科目"]
 subjects = meta["科目"]
+if not ss:
+    raise SystemExit("这一场没有任何科目分数可以统计：" + last)
+# 这一场一分都没有的科目不该进报告。老师的表若换过科目名（「高数」→「高等数学」），
+# meta 里会留着前几场的科目，而最后一场是另一套 —— 不收窄的话下面所有 ss[s] 都 KeyError。
+subjects = [s for s in subjects if s in ss] or list(ss)
 # 各科满分（真实年级表里语文 150、生物 50，不能一律按 100 比大小）
 _FULLS = dict(meta.get("各科满分") or {})
 for _s in subjects:

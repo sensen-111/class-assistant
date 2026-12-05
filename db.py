@@ -75,6 +75,17 @@ def import_csv(path):
     if not rows:
         raise SystemExit("空文件")
     subjects = [c for c in rows[0].keys() if c not in META]
+    # 每个场次、每科到底有没有有效分。没有的话不要给它插一堆 score=NULL 的行 ——
+    # 插了会让「库里这场有哪些科目」跟着膨胀（混着分析两套科目名的表时尤其明显），
+    # 导出后多出整列空白，报告端按科目取值就 KeyError。
+    valid = {}
+    for r in rows:
+        en = r["考试"].strip()
+        bucket = valid.setdefault(en, set())
+        for s in subjects:
+            v = (r.get(s) or "").strip()
+            if v not in ("", "缺", "缺考", "-", "—"):
+                bucket.add(s)
     con = connect()
     cur = con.cursor()
     exams = {}
@@ -90,6 +101,8 @@ def import_csv(path):
             "ON CONFLICT(sid) DO UPDATE SET name=excluded.name, klass=COALESCE(excluded.klass, students.klass)",
             (r["学号"].strip(), r["姓名"].strip(), (r.get("班级") or "").strip()))
         for s in subjects:
+            if s not in valid.get(en, ()):
+                continue            # 这一科在这一场一个分都没有，不建行
             v = (r.get(s) or "").strip()
             score = None if v in ("", "缺", "缺考", "-", "—") else float(v)
             cur.execute(

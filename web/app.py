@@ -26,6 +26,7 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from ingest import ingest
 from store import (check_same_name, delete_exam, delete_past_cache,
                    export_past, history_exams, list_exams_many,
                    rename_exam_in_file)
@@ -472,6 +473,213 @@ def _build_summary(src_path, want_exams=None):
         return {}
 
 
+def _resolve_upload(saved_as):
+    """把前端回传的 `saved_as` 解析成 data/uploads 下的真实路径。
+
+    一段式 = 目录（多文件，M3），两段式 = 目录/文件名（单文件，M2 兼容）。
+    返回 (path, None) 或 (None, 错误文案)，绝不返回 UPLOAD_DIR 之外的东西。
+    """
+    parts = [os.path.basename(p) for p in str(saved_as or "").replace("\\", "/").split("/") if p]
+    if len(parts) not in (1, 2):
+        return None, "找不到刚上传的文件，请重新上传"
+    if any(p in (".", "..") for p in parts):
+        return None, "找不到刚上传的文件，请重新上传"
+    path = os.path.join(UPLOAD_DIR, *parts)
+    upload_root = os.path.abspath(UPLOAD_DIR)
+    if not (os.path.abspath(path) == upload_root
+            or os.path.abspath(path).startswith(upload_root + os.sep)):
+        return None, "找不到刚上传的文件，请重新上传"
+    if not os.path.exists(path):
+        return None, "找不到刚上传的文件，请重新上传"
+    return path, None
+
+
+def _run_core(run_src, want_exams):
+    """跑一次 core_run 并把产物收进本次运行目录。返回 (payload, status_code)。"""
+    extra_args = []
+    if want_exams:
+        # 目录（多文件）或单个文件都能给出该数据源里所有场次
+        available = list_exams_many([run_src])
+        missing = [n for n in want_exams if n not in available]
+        if missing:
+            return {"ok": False, "errors": ["这些场次不在文件里：%s" % "、".join(missing)]}, 400
+        # 中文原样拼参数，不做 urlencode、不加引号
+        extra_args.append("--exams=%s" % ",".join(want_exams))
+        # 勾选的先后就是老师排的顺序：--exams 只负责筛选（保留数据源顺序），
+        # 重排必须再给 --order，否则前端调了↑↓报告里还是原顺序
+        extra_args.append("--order=%s" % ",".join(want_exams))
+
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    t0 = time.time()
+    try:
+        proc = subprocess.run(
+            [sys.executable, CORE_RUN, run_src] + extra_args,
+            cwd=PROJECT_ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=RUN_TIMEOUT,
+            env=env,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "errors": [
+            "生成超时（超过 %d 秒），数据可能太大了" % RUN_TIMEOUT]}, 504
+
+    elapsed = round(time.time() - t0, 2)
+    log = ((proc.stdout or "") + (proc.stderr or "")).strip()
+
+    if proc.returncode != 0:
+        return {"ok": False, "elapsed": elapsed, "log": log[-1500:],
+                "errors": ["生成失败，下面是程序输出，可以直接截图给小助手"]}, 500
+
+    # 把 输出/ 里的产物拷进这次运行的目录
+    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
+    run_dir = os.path.join(OUTPUT_DIR, run_id)
+    os.makedirs(run_dir, exist_ok=True)
+    out_src = os.path.join(PROJECT_ROOT, "输出")
+    files = []
+    if os.path.isdir(out_src):
+        for fn in sorted(os.listdir(out_src)):
+            src = os.path.join(out_src, fn)
+            if not os.path.isfile(src):
+                continue
+            if fn.startswith("cover_"):      # 封面是中间图，不算交付物
+                continue
+            if fn.lower().endswith((".docx", ".png")):
+                shutil.copy2(src, os.path.join(run_dir, fn))
+                files.append({
+                    "name": fn,
+                    "size_kb": round(os.path.getsize(src) / 1024, 1),
+                    "url": "/download/%s/%s" % (run_id, quote(fn)),
+                })
+
+    # 存档这次的 meta（考试 + 各科满分），往后导出往期时靠它还原满分制
+    _archive_meta(run_id)
+
+    return {"ok": True, "run_id": run_id, "elapsed": elapsed,
+            "files": files, "log": log[-1500:],
+            "summary": _build_summary(run_src, want_exams)}, 200
+
+
+@app.post("/api/import")
+async def api_import(request: Request):
+    """只入库，不出报告（M7：导入页只负责导入）。
+
+    body: {"saved_as": "...", "rename": {...}, "confirm_overwrite": [...]}
+    """
+    try:
+        body = await request.json()
+    except Exception:            # noqa: BLE001 - 前端只会发 JSON；发成别的就当没给参数
+        body = {}
+    if not isinstance(body, dict):
+        body = {}
+    path, err = _resolve_upload(body.get("saved_as"))
+    if err:
+        return JSONResponse({"ok": False, "errors": [err]}, status_code=400)
+
+    # 同名但内容不同：必须先明确是覆盖还是改名，否则会把库里那一场悄悄盖掉
+    _confirm = body.get("confirm_overwrite")
+    if isinstance(_confirm, str):
+        _confirm = [_confirm]
+    confirm_set = {str(x).strip() for x in (_confirm or []) if str(x).strip()}
+    rename_map = body.get("rename") if isinstance(body.get("rename"), dict) else {}
+
+    undecided = []
+    for name in list_exams_many([path]):
+        try:
+            same = check_same_name([path], name)
+        except Exception:            # noqa: BLE001 - 查不到就当没有历史，不拦人
+            continue
+        if same.get("status") == "diff" and name not in confirm_set and name not in rename_map:
+            undecided.append(name)
+    if undecided:
+        return JSONResponse(
+            {"ok": False, "errors": [
+                "「%s」库里已有同名场次但内容不同，请先选「覆盖库里那场」或「换个名字」再导入"
+                % "、".join(undecided)]},
+            status_code=400,
+        )
+
+    # 改名：把上传文件里这一场的「考试」列改掉，库里就不会出现两个同名场次
+    if rename_map:
+        if os.path.isdir(path):
+            targets = [os.path.join(path, fn) for fn in os.listdir(path)
+                       if fn.lower().endswith((".xlsx", ".xlsm", ".csv"))]
+        else:
+            targets = [path]
+        for old_name, new_name in rename_map.items():
+            old_name = str(old_name or "").strip()
+            new_name = str(new_name or "").strip()
+            if not old_name or not new_name or old_name == new_name:
+                continue
+            changed = False
+            for f in targets:
+                try:
+                    if old_name not in list_exams_many([f]):
+                        continue
+                    rename_exam_in_file(f, old_name, new_name, f)
+                    changed = True
+                except Exception as e:  # noqa: BLE001
+                    return JSONResponse(
+                        {"ok": False, "errors": [
+                            "[改名 %s→%s] %s" % (old_name, new_name, str(e) or "失败")]},
+                        status_code=400,
+                    )
+            if not changed:
+                return JSONResponse(
+                    {"ok": False, "errors": ["这份表里没有「%s」这一场，没法改名" % old_name]},
+                    status_code=400,
+                )
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    try:
+        info = ingest(path, stamp)
+    except SystemExit as e:          # db.import_csv 用 SystemExit 报业务错误
+        return JSONResponse({"ok": False, "errors": [str(e)]}, status_code=400)
+    except Exception as e:           # noqa: BLE001
+        return JSONResponse({"ok": False, "errors": ["入库失败：%s" % e]}, status_code=500)
+
+    return {"ok": True, **info}
+
+
+@app.post("/api/run-db")
+async def api_run_db(request: Request):
+    """从成绩库里选场次生成（M7：生成挪到「已有数据」页）。
+
+    body: {"exams": ["第一次月考", "期中"]}，顺序就是报告里的场次顺序。
+    做法：把选中的场次导出成表 → 塞进一个临时目录 → 照常跑 core_run。
+    逻辑层零改动，也不依赖「刚上传的那份文件」。
+    """
+    body = await request.json()
+    raw = body.get("exams")
+    names = []
+    for e in (raw if isinstance(raw, (list, tuple)) else []):
+        name = str(e or "").strip()
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        return JSONResponse({"ok": False, "errors": ["先勾几场要分析的考试"]},
+                            status_code=400)
+
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    tmp_dir = os.path.join(UPLOAD_DIR, "db-" + stamp)
+    os.makedirs(tmp_dir, exist_ok=True)
+
+    failed = []
+    for name in names:
+        try:
+            exported, _warn = export_past(name)
+            shutil.copy2(exported, os.path.join(tmp_dir, os.path.basename(exported)))
+        except Exception as e:  # noqa: BLE001 - 单场失败就把整次停掉，不半跑
+            failed.append("[%s] %s" % (name, str(e) or "导出失败"))
+    if failed:
+        return JSONResponse({"ok": False, "errors": failed}, status_code=400)
+
+    payload, code = _run_core(tmp_dir, names)
+    return JSONResponse(payload, status_code=code)
+
+
 @app.post("/api/run")
 async def api_run(request: Request):
     """用已经体检过的数据源跑一次完整流程。
@@ -479,28 +687,10 @@ async def api_run(request: Request):
     body: {"saved_as": "目录"}（多文件，M3）或 {"saved_as": "目录/文件名"}（单文件，M2 兼容）
     """
     body = await request.json()
-    saved_as = str(body.get("saved_as") or "")
-    # saved_as 形如 "20261205-135958" 或 "20261205-135958/03第二次月考.xlsx"，
-    # 逐段 basename 防路径穿越
-    parts = [os.path.basename(p) for p in saved_as.replace("\\", "/").split("/") if p]
-    if len(parts) not in (1, 2):
-        return JSONResponse({"ok": False, "errors": ["找不到刚上传的文件，请重新上传"]},
-                            status_code=400)
-    # "." / ".." 拼进来会指到 UPLOAD_DIR 本身或它的上级，不是我们落盘出来的名字，一律不认
-    if any(p in (".", "..") for p in parts):
-        return JSONResponse({"ok": False, "errors": ["找不到刚上传的文件，请重新上传"]},
-                            status_code=400)
-    path = os.path.join(UPLOAD_DIR, *parts)
-    # 再确认一次没被 basename/拼接绕过（UPLOAD_DIR 之外一律不认）
-    upload_root = os.path.abspath(UPLOAD_DIR)
-    if not (os.path.abspath(path) == upload_root
-            or os.path.abspath(path).startswith(upload_root + os.sep)):
-        return JSONResponse({"ok": False, "errors": ["找不到刚上传的文件，请重新上传"]},
-                            status_code=400)
-    # 一段式是目录（多文件），两段式是文件（单文件，M2 兼容）
-    if not os.path.exists(path):
-        return JSONResponse({"ok": False, "errors": ["找不到刚上传的文件，请重新上传"]},
-                            status_code=400)
+    # saved_as 形如 "20261205-135958" 或 "20261205-135958/03第二次月考.xlsx"
+    path, err = _resolve_upload(body.get("saved_as"))
+    if err:
+        return JSONResponse({"ok": False, "errors": [err]}, status_code=400)
 
     if not os.path.exists(CORE_RUN):
         return JSONResponse(
@@ -610,78 +800,8 @@ async def api_run(request: Request):
         if name and name not in want_exams:
             want_exams.append(name)
 
-    extra_args = []
-    if want_exams:
-        # 目录（多文件）或单个文件都能给出该数据源里所有场次
-        available = list_exams_many([run_src])
-        missing = [n for n in want_exams if n not in available]
-        if missing:
-            return JSONResponse(
-                {"ok": False, "errors": ["这些场次不在文件里：%s" % "、".join(missing)]},
-                status_code=400,
-            )
-        # 中文原样拼参数，不做 urlencode、不加引号
-        extra_args.append("--exams=%s" % ",".join(want_exams))
-        # 勾选的先后就是老师排的顺序：--exams 只负责筛选（保留数据源顺序），
-        # 重排必须再给 --order，否则前端调了↑↓报告里还是原顺序
-        extra_args.append("--order=%s" % ",".join(want_exams))
-
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    t0 = time.time()
-    try:
-        proc = subprocess.run(
-            [sys.executable, CORE_RUN, run_src] + extra_args,
-            cwd=PROJECT_ROOT,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=RUN_TIMEOUT,
-            env=env,
-        )
-    except subprocess.TimeoutExpired:
-        return JSONResponse(
-            {"ok": False, "errors": ["生成超时（超过 %d 秒），数据可能太大了" % RUN_TIMEOUT]},
-            status_code=504,
-        )
-
-    elapsed = round(time.time() - t0, 2)
-    log = ((proc.stdout or "") + (proc.stderr or "")).strip()
-
-    if proc.returncode != 0:
-        return JSONResponse(
-            {"ok": False, "elapsed": elapsed, "log": log[-1500:],
-             "errors": ["生成失败，下面是程序输出，可以直接截图给小助手"]},
-            status_code=500,
-        )
-
-    # 把 输出/ 里的产物拷进这次运行的目录
-    run_id = datetime.now().strftime("%Y%m%d-%H%M%S")
-    run_dir = os.path.join(OUTPUT_DIR, run_id)
-    os.makedirs(run_dir, exist_ok=True)
-    out_src = os.path.join(PROJECT_ROOT, "输出")
-    files = []
-    if os.path.isdir(out_src):
-        for fn in sorted(os.listdir(out_src)):
-            src = os.path.join(out_src, fn)
-            if not os.path.isfile(src):
-                continue
-            if fn.startswith("cover_"):      # 封面是中间图，不算交付物
-                continue
-            if fn.lower().endswith((".docx", ".png")):
-                shutil.copy2(src, os.path.join(run_dir, fn))
-                files.append({
-                    "name": fn,
-                    "size_kb": round(os.path.getsize(src) / 1024, 1),
-                    "url": "/download/%s/%s" % (run_id, quote(fn)),
-                })
-
-    # 存档这次的 meta（考试 + 各科满分），往后导出往期时靠它还原满分制
-    _archive_meta(run_id)
-
-    return JSONResponse({"ok": True, "run_id": run_id, "elapsed": elapsed,
-                         "files": files, "log": log[-1500:],
-                         "summary": _build_summary(run_src, want_exams)})
+    payload, code = _run_core(run_src, want_exams)
+    return JSONResponse(payload, status_code=code)
 
 
 @app.get("/download/{run_id}/{filename}")

@@ -116,6 +116,21 @@ for r in rows:
             rec[s] = float(v)
     data[exam][sid] = rec
 
+# 科目名对不上的场次：老师把「高数」改叫「高等数学」以后两边混着分析，这种场次一行
+# 有效分数也取不到，留着只会让后面算出空报告（render_word 的 max() 曾在空列表上崩）。
+# 先剔掉并明说，而不是带着一场空数据往下跑。
+_blank = [e for e in exams
+          if not any(rec[s] is not None for rec in data[e].values() for s in subjects)]
+if _blank:
+    print("⚠️  这些场次里没有一科能对上本次的科目（" + "、".join(subjects)
+          + "），已跳过：" + "、".join(_blank))
+    exams = [e for e in exams if e not in _blank]
+if not exams:
+    raise SystemExit("没有任何一场考试能和这次的科目对上。\n"
+                     "本次的科目：" + "、".join(subjects) + "\n"
+                     "对不上的场次：" + "、".join(_blank) + "\n"
+                     "检查一下这些表的表头是不是同一套科目名。")
+
 
 def total_of(rec):
     vals = [v for v in rec.values() if v is not None]

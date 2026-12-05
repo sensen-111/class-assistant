@@ -3,8 +3,8 @@
 {% block main %}
 <div class="page-head">
   <h1>导入成绩</h1>
-  <p>把成绩表拖进来，体检通过就能出三份报告。文件只在本机处理，不上传任何服务器。</p>
 </div>
+
     <section class="card">
       <h2>上传成绩表</h2>
 
@@ -27,6 +27,30 @@
       <p class="small">文件只在本机处理，不会上传到任何服务器。</p>
     </section>
 
+    <section class="card">
+      <h2>表长什么样</h2>
+      <p class="hint">
+        第一行是表头：先 <b>学号</b>、<b>姓名</b>，后面每个科目一列分数。
+        下面这张就能直接用（名字是假的）。
+      </p>
+      <table class="sample">
+        <thead>
+          <tr>
+            <th>学号</th><th>姓名</th><th>考试</th><th>语文</th><th>数学</th><th>英语</th><th>物理</th><th>化学</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>20240101</td><td>张三</td><td>第一次月考</td><td>112</td><td>128</td><td>105</td><td>78</td><td>82</td></tr>
+          <tr><td>20240102</td><td>李四</td><td>第一次月考</td><td>98</td><td>141</td><td>96</td><td>65</td><td>71</td></tr>
+          <tr><td>20240103</td><td>王五</td><td>第一次月考</td><td>125</td><td>103</td><td>118</td><td>88</td><td>90</td></tr>
+          <tr><td>20240104</td><td>赵六</td><td>第一次月考</td><td>87</td><td>76</td><td>92</td><td>54</td><td>60</td></tr>
+        </tbody>
+      </table>
+      <p class="small">
+        <a href="/static/成绩表模板.xlsx" download>下载这张模板（.xlsx）</a>，把里面的人换成自己班的就能交。
+      </p>
+    </section>
+
     <section class="card" id="result" hidden>
       <h2>检查结果</h2>
       <div id="verdict"></div>
@@ -37,30 +61,12 @@
       <div id="info"></div>
     </section>
 
-    <section class="card" id="examBox" hidden>
-      <p class="exam-title">要分析哪几场考试？</p>
-      <p class="exam-tip">默认全选。取消勾选的场次不会出现在报告里。</p>
-      <div class="exam-list" id="examList"></div>
-      <p class="exam-order-tip">顺序不对可以用箭头调 —— 报告里的场次顺序就按这个来。</p>
-      <p class="exam-warn" id="examWarn" hidden>至少留一场</p>
-    </section>
-
-    <section class="card" id="historyBox" hidden>
-      <h2>往期成绩</h2>
-      <p class="exam-tip">以前分析过的场次留在这里，勾上就能和这次的表一起比。</p>
-      <div class="past-list" id="pastList"></div>
-      <p class="past-empty" id="pastEmpty" hidden>还没有往期成绩。跑完一次之后，这里会留着分析过的场次，下次可以直接勾进来一起比。</p>
-      <p class="past-err" id="historyErr" hidden></p>
-    </section>
-
-    <section class="card" id="runbox" hidden>
-      <h2>生成报告</h2>
-      <p class="hint">体检通过就可以跑了：Word 老师版、Word 学生版、家长群长图，三份一起出。</p>
-      <button type="button" id="run">开始生成</button>
-      <p class="small" id="runstatus"></p>
-      <div id="runSummary" class="run-summary" hidden></div>
-      <div id="files"></div>
-      <pre id="log" class="log" hidden></pre>
+    <section class="card" id="saveBox" hidden>
+      <h2>存进成绩库</h2>
+      <p class="hint">存好之后，去「已有数据」勾场次、调顺序、生成报告。</p>
+      <button type="button" id="save">存进成绩库</button>
+      <p class="small" id="saveStatus"></p>
+      <div id="saveResult" hidden></div>
     </section>
 
     {% if uploads %}

@@ -375,3 +375,43 @@ table th { background: #f8fafc; width: 34%; color: var(--muted); font-weight: 50
 .rename-row button.mini.on{background:#1b3a5c;border-color:#1b3a5c;color:#fff;}
 .rename-ok{color:#2f6b45;}
 .rename-bad{color:#b3261e;}
+/* 成绩库列表里的删除按钮（跟往期那个一个样子） */
+.exam-del {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.exam-del:hover:not(:disabled) {
+  color: var(--bad);
+  border-color: var(--bad);
+  background: #fef2f2;
+}
+.exam-del:disabled { opacity: .5; cursor: default; }
+/* 标准表头示例（导入页） */
+.sample {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 12px;
+  font-size: 13px;
+}
+.sample th, .sample td {
+  border: 1px solid var(--line);
+  padding: 6px 10px;
+  text-align: center;
+  white-space: nowrap;
+}
+.sample th {
+  background: #f1f5f9;
+  font-weight: 600;
+  color: #334155;
+}
+.sample td:first-child, .sample th:first-child {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}

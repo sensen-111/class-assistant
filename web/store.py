@@ -10,6 +10,7 @@ import json
 import os
 import re
 import shutil
+import sys
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -61,7 +62,7 @@ def _loader():
     global _LOADER
     if _LOADER is not None:
         return _LOADER
-    path = os.path.join(project_root(), "loader.py")
+    path = os.path.join(_ensure_path(), "loader.py")
     spec = importlib.util.spec_from_file_location("_classdash_loader", path)
     if spec is None or spec.loader is None:
         raise ImportError("加载 loader.py 失败：%s" % path)
@@ -143,6 +144,19 @@ def list_exams(xlsx_path: str) -> list[str]:
 _DB = None
 
 
+def _ensure_path():
+    """把逻辑层根目录放进 sys.path。
+
+    loader.py / db.py 是平铺模块，db.py 里直接 `import loader`；
+    只用 spec_from_file_location 加载时它找不到兄弟模块，会报
+    `ModuleNotFoundError: No module named 'loader'`。插一次就够，进程内无害。
+    """
+    root = project_root()
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    return root
+
+
 def _db():
     """按文件路径加载逻辑层的 db.py（它不在 web/ 的 sys.path 里）。
 
@@ -152,7 +166,7 @@ def _db():
     global _DB
     if _DB is not None:
         return _DB
-    path = os.path.join(project_root(), "db.py")
+    path = os.path.join(_ensure_path(), "db.py")
     spec = importlib.util.spec_from_file_location("_classdash_db", path)
     if spec is None or spec.loader is None:
         raise ImportError("加载 db.py 失败：%s" % path)
