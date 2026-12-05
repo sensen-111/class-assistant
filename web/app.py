@@ -68,6 +68,7 @@ UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 OUTPUT_DIR = os.path.join(DATA_DIR, "outputs")
 META_DIR = os.path.join(DATA_DIR, "meta")          # 每次生成后存档 meta（含各科满分）
 PROFILE_PATH = os.path.join(DATA_DIR, "profile.json")   # 年级/班级/学校（第一次进网页时填）
+LAST_ANALYSIS = os.path.join(DATA_DIR, "last_analysis.json")  # 最近一次生成的完整分析（概览页直接吃它）
 for d in (UPLOAD_DIR, OUTPUT_DIR, META_DIR):
     os.makedirs(d, exist_ok=True)
 
@@ -153,21 +154,100 @@ def _has_analysis():
         return False
 
 
+def _load_last_analysis():
+    """最近一次生成的 analysis.json（概览页的图表和成绩表都直接吃它，不重算）。"""
+    try:
+        with open(LAST_ANALYSIS, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and data.get("students"):
+            return data
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _build_todo(A):
+    """今天先做这三件事——口径跟 Word 报告第一页那三条一致。"""
+    students = A.get("students") or []
+    exams = (A.get("meta") or {}).get("考试") or []
+    out = []
+
+    down = sorted([x for x in students if (x.get("较上次") or 0) <= -6],
+                  key=lambda x: x.get("较上次") or 0)[:3]
+    if down:
+        base = exams[-2] if len(exams) >= 2 else (exams[-1] if exams else "")
+
+        def who(x):
+            k = x.get("连续下滑") or 0
+            if k >= 2:
+                return "%s（连续 %d 场下滑）" % (x.get("姓名"), k)
+            return "%s（较「%s」退后 %d 名）" % (x.get("姓名"), base, -(x.get("较上次") or 0))
+
+        body = "、".join(who(x) for x in down) + "，建议先聊聊近况。"
+    else:
+        body = "这次没有明显滑坡的同学，按平常节奏跟进就好。"
+    out.append({"icon": "①", "title": "今日必做 · 优先谈心", "body": body})
+
+    last = exams[-1] if exams else ""
+    subj = ((A.get("exam_stats") or {}).get(last) or {}).get("科目") or {}
+    if A.get("items"):
+        worst_item = min(A["items"], key=lambda x: x.get("得分率") or 100)
+        body2 = "%s 题全班得分率只有 %s%%，明天花 10 分钟重讲这一类。" % (
+            worst_item.get("题号"), worst_item.get("得分率"))
+    elif subj:
+        name, st = min(subj.items(), key=lambda kv: (kv[1].get("及格率", 999), kv[1].get("平均分", 0)))
+        rate = st.get("及格率", 0)
+        if rate < 70:
+            body2 = "本次%s及格率只有 %s%%，明天上课先花 10 分钟复习基础。" % (name, rate)
+        else:
+            body2 = "本次%s及格率 %s%%，可以往拔高题上带一带。" % (name, rate)
+    else:
+        body2 = "这一场没有可统计的科目分数。"
+    out.append({"icon": "②", "title": "明日课堂 · 建议重讲", "body": body2})
+
+    stars = [x.get("姓名") for x in (A.get("improved") or [])[:3] if x.get("姓名")]
+    if stars:
+        body3 = "、".join(stars) + "，近期进步明显，建议点名表扬。"
+    else:
+        body3 = "这次没有名次明显上升的同学，进步本来就需要时间攒。"
+    out.append({"icon": "③", "title": "表扬名单 · 建议点名", "body": body3})
+    return out
+
+
+def _side_ctx():
+    """左栏头像是班主任姓氏的那个字；没填就显示「班」。"""
+    prof = _load_profile() or {}
+    t = (prof.get("teacher") or "").strip()
+    return {"prof": prof, "teacher_char": (t[:1] if t else "班")}
+
+
+def _render(request, name, ctx=None):
+    """所有页面都要的左栏信息统一在这里塞进去，模板里不用各写一遍。"""
+    c = _side_ctx()
+    if ctx:
+        c.update(ctx)
+    return templates.TemplateResponse(request, name, c)
+
+
 @app.get("/")
 def page_overview(request: Request):
     profile = _load_profile()
     if not profile:
         return RedirectResponse("/setup", status_code=303)
-    return templates.TemplateResponse(request, "overview.html", {
+    A = _load_last_analysis()
+    data_json = json.dumps(A, ensure_ascii=False) if A else ""
+    return _render(request, "overview.html", {
         "nav": "overview",
         "profile": profile,
-        "has_analysis": _has_analysis(),
+        "has_analysis": bool(A),
+        "todo": _build_todo(A) if A else [],
+        "data_json": data_json,
     })
 
 
 @app.get("/import")
 def page_import(request: Request):
-    return templates.TemplateResponse(request, "import.html", {
+    return _render(request, "import.html", {
         "nav": "import",
         "uploads": _recent_uploads(),
     })
@@ -179,15 +259,15 @@ def page_data(request: Request):
         exams = history_exams()
     except Exception:
         exams = []
-    return templates.TemplateResponse(request, "data.html", {
+    return _render(request, "data.html", {
         "nav": "data",
         "exams": exams,
     })
 
 
 _ASSISTANT_VIEWS = {
-    "single": ("单次分析",
-               "看某一场考得怎么样：各科平均、及格率、分布、谁掉了。",
+    "single": ("成绩分析",
+               "",
                "各科柱状图 + 分布直方图 + 本场进退步名单。"),
     "trend": ("进步曲线",
               "几次考试连起来看：班级总分怎么走、各科怎么走、谁在爬坡谁在滑。",
@@ -206,20 +286,36 @@ def page_assistant(view: str, request: Request):
     if view not in _ASSISTANT_VIEWS:
         return RedirectResponse("/assistant/single", status_code=303)
     title, sub, todo = _ASSISTANT_VIEWS[view]
-    return templates.TemplateResponse(request, "assistant.html", {
+    prof = _load_profile() or {}
+    classes = []
+    if prof:
+        st = {}
+        try:
+            st = _db().class_stats()
+        except Exception:  # noqa: BLE001  库还没建就当没有
+            st = {}
+        classes.append({
+            "name": " ".join(x for x in (prof.get("grade", ""), prof.get("klass", "")) if x).strip(),
+            "school": prof.get("school", "") or "",
+            "teacher": prof.get("teacher", "") or "",
+            "people": st.get("students", 0),
+            "exams": st.get("exams", 0),
+        })
+    return _render(request, "assistant.html", {
         "nav": view,
         "meta": {"title": title, "sub": sub, "todo": todo},
+        "classes": classes,
     })
 
 
 @app.get("/students")
 def page_students(request: Request):
-    return templates.TemplateResponse(request, "students.html", {"nav": "portrait"})
+    return _render(request, "students.html", {"nav": "portrait"})
 
 
 @app.get("/reports")
 def page_reports(request: Request, tab: str = "report"):
-    return templates.TemplateResponse(request, "reports.html", {
+    return _render(request, "reports.html", {
         "nav": "print" if tab == "print" else "report",
     })
 
@@ -233,7 +329,7 @@ def page_setup(request: Request):
             stats = _db().class_stats()
         except Exception:  # noqa: BLE001  库还没建就当没有
             stats = {}
-    return templates.TemplateResponse(request, "setup.html", {
+    return _render(request, "setup.html", {
         "nav": "", "profile": profile, "stats": stats,
     })
 
@@ -589,6 +685,15 @@ def _run_core(run_src, want_exams):
 
     # 存档这次的 meta（考试 + 各科满分），往后导出往期时靠它还原满分制
     _archive_meta(run_id)
+
+    # 概览页要用最近一次的完整分析：图表和成绩表都直接吃它，不重新算
+    try:
+        src_an = os.path.join(out_src, "analysis.json")
+        if os.path.isfile(src_an):
+            os.makedirs(DATA_DIR, exist_ok=True)
+            shutil.copy2(src_an, LAST_ANALYSIS)
+    except OSError:
+        pass
 
     return {"ok": True, "run_id": run_id, "elapsed": elapsed,
             "files": files, "log": log[-1500:],

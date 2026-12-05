@@ -3,30 +3,65 @@
 {% block main %}
 <div class="page-head">
   <h1>概览</h1>
-  <p>{{ profile.grade }} {{ profile.klass }}{% if profile.school %} · {{ profile.school }}{% endif %}</p>
+  <p class="page-sub">{{ profile.grade }} {{ profile.klass }}</p>
 </div>
 
 {% if not has_analysis %}
 <div class="card empty-state">
-  <div class="big">📊</div>
+  <p class="empty-icon">📊</p>
   <h2>还没有分析过成绩</h2>
-  <p>导入一份成绩表，几十秒后这里就会有你班级的看板：三份报告 + 网页可视化。</p>
-  <a class="btn-main" href="/import">去导入成绩</a>
+  <p>去「已有数据」挑几场生成一次，这里就有看板了。</p>
+  <p style="margin-top:14px"><a class="btn-main" href="/data">去已有数据</a></p>
 </div>
 {% else %}
-<div class="card">
-  <h2>今天先做这三件事</h2>
-  <p class="small">（建议文案待 M9 接入，会复用 Word 开头那段的分档规则）</p>
+
+<div class="ov-todo">
+  {% for t in todo %}
+  <div class="ov-todo-card">
+    <p class="ov-todo-title"><span class="ov-todo-icon">{{ t.icon }}</span>{{ t.title }}</p>
+    <p class="ov-todo-body">{{ t.body }}</p>
+  </div>
+  {% endfor %}
+</div>
+
+<div class="ov-grid">
+  <div class="ov-left">
+    <div class="card">
+      <h2>总分走势</h2>
+      <div class="chart" id="chartTrend"></div>
+    </div>
+    <div class="card">
+      <h2>各科平均分 <span class="h2-sub">最后一场</span></h2>
+      <div class="chart" id="chartSubj"></div>
+    </div>
+  </div>
+
+  <aside class="ov-side">
+    <div class="ov-tabs">
+      <button type="button" class="ov-tab on" data-t="rank">排名</button>
+      <button type="button" class="ov-tab" data-t="tt">课表</button>
+    </div>
+    <div class="ov-rank" id="rankList"></div>
+    <div class="ov-tt" id="ttBox" hidden>
+      <p>目前还没有导入课表</p>
+    </div>
+  </aside>
 </div>
 
 <div class="card">
-  <h2>可视化分析</h2>
-  <p class="small">（M8：各科柱状图 / 总分趋势 / 分布 / 进退步）</p>
+  <h2>近几场进退步</h2>
+  <div class="ov-table-wrap">
+    <table class="ov-table" id="scoreTable"></table>
+  </div>
 </div>
 
-<div class="card">
-  <h2>成绩总表</h2>
-  <p class="small">（M8：全班的排名表，进步绿色箭头、退步红色箭头）</p>
-</div>
+<script type="application/json" id="ovData">{{ data_json | safe }}</script>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+{% if has_analysis %}
+<script src="/static/js/echarts.min.js"></script>
+<script src="/static/js/overview.js"></script>
 {% endif %}
 {% endblock %}

@@ -28,6 +28,10 @@
   <aside class="side">
     <div class="side-card">
       <div class="brand"><span class="brand-mark">🎒</span><span>班级小助手</span></div>
+      <div class="side-me">
+        <div class="avatar">{{ teacher_char }}</div>
+        <a class="side-me-link" href="/setup">{{ '换一个班' if prof else '添加班级' }}</a>
+      </div>
       <nav class="side-nav">
 
         <p class="side-group">数据小仓库</p>
@@ -45,7 +49,7 @@
 
         <p class="side-group">智能小助手</p>
         <a class="side-item{% if nav == 'single' %} active{% endif %}" href="/assistant/single">
-          <span class="ico" style="color:#8b5cf6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/></svg></span>单次分析
+          <span class="ico" style="color:#8b5cf6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5V12l6 6"/></svg></span>成绩分析
         </a>
         <a class="side-item{% if nav == 'trend' %} active{% endif %}" href="/assistant/trend">
           <span class="ico" style="color:#22c55e"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 17.5l5.5-5.5 3.5 3.5 8-8"/><path d="M16 7.5h4.5V12"/></svg></span>进步曲线

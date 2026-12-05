@@ -5,8 +5,30 @@
   <h1>{{ meta.title }}</h1>
 </div>
 
+{% if nav == 'vs' %}
+<div class="card">
+  <h2>已添加的班级</h2>
+  {% if classes %}
+  <div class="class-list">
+    {% for c in classes %}
+    <div class="class-row">
+      <div>
+        <p class="class-row-name">{{ c.name }}</p>
+        <p class="cc-meta">{{ c.school }}{% if c.teacher %} · 班主任 {{ c.teacher }}{% endif %} · {{ c.people }} 名学生 · {{ c.exams }} 场考试</p>
+      </div>
+      <span class="todo-badge">当前</span>
+    </div>
+    {% endfor %}
+  </div>
+  <p class="small">只能对比已添加的班级。再添一个班要先支持多班级，排在后面。</p>
+  {% else %}
+  <p class="small">还没添加班级。<a href="/setup">去添加</a></p>
+  {% endif %}
+</div>
+{% else %}
 <div class="card todo-card">
-  <span class="todo-badge">M9 来做</span>
+  <span class="todo-badge">待开发</span>
   <p>{{ meta.todo }}</p>
 </div>
+{% endif %}
 {% endblock %}

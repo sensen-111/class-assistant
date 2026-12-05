@@ -3,14 +3,12 @@
 {% block main %}
 <div class="page-head">
   <h1>已有数据</h1>
-  <p>勾上要分析的场次，排好顺序，生成三份报告。以前分析过的场次也在这里。</p>
 </div>
 
     <section class="card">
       <h2>成绩库</h2>
-      <p class="exam-tip">默认全选。取消勾选的场次不会出现在报告里。</p>
       <div class="exam-list" id="examList"></div>
-      <p class="exam-order-tip">顺序不对可以用箭头调 —— 报告里的场次顺序就按这个来。右键点一场可以改名。</p>
+      <p class="exam-order-tip">右键点一场可以改名。</p>
       <p class="exam-warn" id="examWarn" hidden>至少留一场</p>
       <p class="past-empty" id="empty" hidden>
         库里还没有成绩。先去「<a href="/import">导入成绩</a>」传一份表。
@@ -29,10 +27,7 @@
 
     <section class="card">
       <h2>试题</h2>
-      <p class="hint">
-        试题要等「一道题长什么样」定下来再单独开一轮（题干 / 选项 / 答案 / 知识点 / 难度 / 题型）。
-        现在这里先留着位置。
-      </p>
+      <p class="hint">待开发</p>
     </section>
 {% endblock %}
 {% block script %}
