@@ -241,8 +241,8 @@
       resultBox.hidden = false;
       resultBox.scrollIntoView({behavior: 'smooth', block: 'start'});
 
-      // 换文件重新体检：清空旧勾选，按新表的场次重建（体检没过就不显示）
-      renderExams(ok ? data.exams : null);
+      // 换文件重新体检：清空旧勾选，按新表的场次重建（体检没过就整块藏起来）
+      renderExams(ok ? data.exams : null, !ok);
 
       lastCheck = ok ? data : null;
       const runbox = document.getElementById('runbox');
@@ -257,14 +257,23 @@
       }
     }
 
-    // 根据体检结果重建勾选项：2 场及以上才显示，默认全勾
+    // 根据体检结果重建勾选项：本次上传的场次 ≥2 才单独显示（往期另算）
     // examOrder 决定「分析顺序/报告里的场次顺序」，可以用 ↑↓ 调
-    function renderExams(exams) {
+    // failed=true 表示这次体检没过，整个区块直接藏起来
+    function renderExams(exams, failed) {
       examNames = (exams || []).map(s => String(s).trim()).filter(Boolean);
       examChecked = examNames.map(() => true);
       paintExams();
       examWarn.hidden = true;
-      examBox.hidden = examNames.length < 2;
+      if (failed) { examBox.hidden = true; return; }
+      syncExamBox();
+    }
+
+    // 「要分析哪几场」这块要不要露出来：
+    // 本次上传的场次 + 勾上的往期，合起来 ≥2 场才有得选；
+    // 只有 1 场时没得选，藏起来省事
+    function syncExamBox() {
+      examBox.hidden = (examNames.length + selectedPast().length) < 2;
     }
 
     // 只重画列表（保持勾选状态与顺序），排序后调它
@@ -340,7 +349,7 @@
       pastEmpty.hidden = pastNames.length > 0;
     }
 
-    // 重新渲染时按名字保留原勾选状态，新出现的场次默认勾上
+    // 重新渲染时按名字保留原勾选状态；新出现的场次默认不勾（老师自己挑）
     function renderPast(exams) {
       const old = {};
       pastNames.forEach((n, i) => { old[n] = pastChecked[i]; });
@@ -348,8 +357,9 @@
       const kept = list.filter(e => e && String(e.name == null ? '' : e.name).trim());
       pastInfo = kept;
       pastNames = kept.map(e => String(e.name).trim());
-      pastChecked = pastNames.map(n => (n in old ? old[n] : true));
+      pastChecked = pastNames.map(n => (n in old ? old[n] : false));
       paintPast();
+      syncExamBox();
     }
 
     async function loadPast() {
@@ -371,6 +381,7 @@
       if (!el.matches || !el.matches('input[type="checkbox"]')) return;
       const i = Number(el.dataset.i);
       if (!Number.isNaN(i) && i >= 0 && i < pastChecked.length) pastChecked[i] = el.checked;
+      syncExamBox();   // 勾上往期后，场次总数够了就该让「要分析哪几场」露出来
     });
 
     pastList.addEventListener('click', async (ev) => {
@@ -396,6 +407,7 @@
           historyErr.hidden = true;
           historyErr.textContent = '';
           paintPast();   // 移掉这一行，剩下的行重新编号
+          syncExamBox();
         } else {
           const errs = (data && data.errors) || ['删除失败'];
           historyErr.textContent = errs.join('；');

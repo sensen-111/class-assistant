@@ -426,13 +426,16 @@ async def api_run(request: Request):
         run_src = dst_dir
 
     # 可选：只分析老师勾选的场次。缺省 / 空数组 / null 都等于「全部分析」（M1 行为）。
+    # 往期勾了也要算进去 —— 它们已经导出成文件放进同一个目录了，
+    # 只给 --exams 传本次上传的场次会把往期一起筛掉（2026-12-05 实测踩到过）。
     want_exams = []
     raw_exams = body.get("exams")
-    if isinstance(raw_exams, (list, tuple)):
-        for e in raw_exams:
-            name = str(e or "").strip()
-            if name and name not in want_exams:
-                want_exams.append(name)
+    if not isinstance(raw_exams, (list, tuple)):
+        raw_exams = []
+    for e in list(past_names) + list(raw_exams):
+        name = str(e or "").strip()
+        if name and name not in want_exams:
+            want_exams.append(name)
 
     extra_args = []
     if want_exams:
