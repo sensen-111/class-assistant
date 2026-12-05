@@ -131,6 +131,42 @@
   }
 
   /* ---------------- 右栏 tab：排名 / 课表 ---------------- */
+  var tt = null;
+  try {
+    var ttRaw = document.getElementById('ttData');
+    tt = JSON.parse((ttRaw && ttRaw.textContent || '').trim() || 'null');
+  } catch (e) { tt = null; }
+
+  function renderTimetable(t) {
+    var box = document.getElementById('ttBox');
+    if (!box || !t) return;
+    // 今天星期几 —— cols 顺序是 周一…周六…周日
+    var d = new Date().getDay();
+    var idx = d === 0 ? 6 : d - 1;
+    var dayName = (t.cols && t.cols[idx]) || '';
+    var items = [];
+    (t.rows || []).forEach(function (r) {
+      if (r.break) return;
+      var v = (r.cells || [])[idx];
+      if (!v) return;
+      var parts = (r.time || '').split('|');
+      items.push({ name: parts[0], when: parts[1] || '', subject: v });
+    });
+
+    var html = '<p class="tt-head">今天 · ' + dayName + '</p>';
+    if (!items.length) {
+      html += '<p class="tt-none">今天没有课</p>';
+    } else {
+      html += '<ul class="tt-list">' + items.map(function (it) {
+        return '<li><span class="tt-when">' + it.when + '</span>' +
+          '<span class="tt-subj">' + it.subject + '</span>' +
+          '<span class="tt-name">' + it.name + '</span></li>';
+      }).join('') + '</ul>';
+    }
+    box.innerHTML = html;
+  }
+  renderTimetable(tt);
+
   var tabs = document.querySelectorAll('.ov-tab');
   var ttBox = document.getElementById('ttBox');
   tabs.forEach(function (btn) {

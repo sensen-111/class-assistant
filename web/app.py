@@ -166,52 +166,98 @@ def _load_last_analysis():
     return None
 
 
+def _phrases():
+    """台词库：老师自己给的原话，改 语言模板.json 就能改所有文案（网页和 Word 共用）。"""
+    try:
+        with open(os.path.join(PROJECT_ROOT, "语言模板.json"), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _pick(pool, idx):
+    """从台词池里挑一句；池子短了就绕回来，空了给空串。"""
+    if not pool:
+        return ""
+    return pool[idx % len(pool)]
+
+
 def _build_todo(A):
-    """今天先做这三件事——口径跟 Word 报告第一页那三条一致。"""
+    """今天先做这三件事——跟 Word 报告第一页同源，文案全取 语言模板.json 的「行动清单」。"""
     students = A.get("students") or []
     exams = (A.get("meta") or {}).get("考试") or []
+    acts = (_phrases().get("行动清单") or {})
     out = []
 
+    # ① 谈心：名次往回掉 6 名以上的前 3 位
     down = sorted([x for x in students if (x.get("较上次") or 0) <= -6],
                   key=lambda x: x.get("较上次") or 0)[:3]
+    pool1 = acts.get("谈心") or []
     if down:
-        base = exams[-2] if len(exams) >= 2 else (exams[-1] if exams else "")
-
-        def who(x):
-            k = x.get("连续下滑") or 0
-            if k >= 2:
-                return "%s（连续 %d 场下滑）" % (x.get("姓名"), k)
-            return "%s（较「%s」退后 %d 名）" % (x.get("姓名"), base, -(x.get("较上次") or 0))
-
-        body = "、".join(who(x) for x in down) + "，建议先聊聊近况。"
+        names = "、".join(x.get("姓名") or "" for x in down)
+        # 有人连着两场以上往下走，用更急的那句
+        urgent = any((x.get("连续下滑") or 0) >= 2 for x in down)
+        body = (_pick(pool1, 1 if urgent else 0)
+                or "{名单}这几位最近名次回落明显，可以找他们聊聊。").replace("{名单}", names)
     else:
-        body = "这次没有明显滑坡的同学，按平常节奏跟进就好。"
-    out.append({"icon": "①", "title": "今日必做 · 优先谈心", "body": body})
+        body = "这次没有明显往回走的同学，按平常节奏跟进就好。"
+    out.append({"icon": "①", "title": "今天可以找这几位聊聊", "body": body})
 
+    # ② 重讲：最后一场里最该再讲一遍的那一科
     last = exams[-1] if exams else ""
     subj = ((A.get("exam_stats") or {}).get(last) or {}).get("科目") or {}
+    pool2 = acts.get("重讲") or []
     if A.get("items"):
-        worst_item = min(A["items"], key=lambda x: x.get("得分率") or 100)
-        body2 = "%s 题全班得分率只有 %s%%，明天花 10 分钟重讲这一类。" % (
-            worst_item.get("题号"), worst_item.get("得分率"))
+        worst = min(A["items"], key=lambda x: x.get("得分率") or 100)
+        body2 = "%s 题全班得分率只有 %s%%，明天花 10 分钟再讲一遍这一类。" % (
+            worst.get("题号"), worst.get("得分率"))
     elif subj:
         name, st = min(subj.items(), key=lambda kv: (kv[1].get("及格率", 999), kv[1].get("平均分", 0)))
-        rate = st.get("及格率", 0)
-        if rate < 70:
-            body2 = "本次%s及格率只有 %s%%，明天上课先花 10 分钟复习基础。" % (name, rate)
+        rate = st.get("及格率") or 0
+        sd = st.get("标准差") or 0
+        good = st.get("优秀率") or 100
+        # 台词池里 5 句各有适用场景，按数据挑一句最贴的
+        if rate < 60:
+            idx = 4      # 及格率低
+        elif sd >= 18:
+            idx = 2      # 两极分化
+        elif good < 20:
+            idx = 1      # 高分同学不多
+        elif rate >= 70:
+            idx = 3      # 整体不错但基础还不够稳
         else:
-            body2 = "本次%s及格率 %s%%，可以往拔高题上带一带。" % (name, rate)
+            idx = 0
+        body2 = (_pick(pool2, idx)
+                 or "明天先花 10 分钟复习一下{科目}的基础。").replace(
+            "{科目}", name).replace("{及格率}", "%s%%" % rate)
     else:
         body2 = "这一场没有可统计的科目分数。"
-    out.append({"icon": "②", "title": "明日课堂 · 建议重讲", "body": body2})
+    out.append({"icon": "②", "title": "明天这节课能再讲讲", "body": body2})
 
+    # ③ 表扬
     stars = [x.get("姓名") for x in (A.get("improved") or [])[:3] if x.get("姓名")]
+    pool3 = acts.get("表扬") or []
     if stars:
-        body3 = "、".join(stars) + "，近期进步明显，建议点名表扬。"
+        body3 = (_pick(pool3, 0)
+                 or "{名单}同学近期进步明显，记得点名表扬。").replace("{名单}", "、".join(stars))
     else:
         body3 = "这次没有名次明显上升的同学，进步本来就需要时间攒。"
-    out.append({"icon": "③", "title": "表扬名单 · 建议点名", "body": body3})
+    out.append({"icon": "③", "title": "记得夸夸这几位", "body": body3})
     return out
+
+
+def _load_timetable():
+    """课表：老师导入过的优先，没有就用仓库里那份示例。"""
+    for p in (os.path.join(DATA_DIR, "timetable.json"),
+              os.path.join(BASE, "timetable.json")):
+        try:
+            with open(p, encoding="utf-8") as f:
+                t = json.load(f)
+            if isinstance(t, dict) and t.get("rows"):
+                return t
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def _side_ctx():
@@ -236,12 +282,14 @@ def page_overview(request: Request):
         return RedirectResponse("/setup", status_code=303)
     A = _load_last_analysis()
     data_json = json.dumps(A, ensure_ascii=False) if A else ""
+    tt = _load_timetable()
     return _render(request, "overview.html", {
         "nav": "overview",
         "profile": profile,
         "has_analysis": bool(A),
         "todo": _build_todo(A) if A else [],
         "data_json": data_json,
+        "tt_json": json.dumps(tt, ensure_ascii=False) if tt else "",
     })
 
 
