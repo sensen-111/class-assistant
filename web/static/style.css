@@ -289,3 +289,72 @@ table th { background: #f8fafc; width: 34%; color: var(--muted); font-weight: 50
   font-size: 12px;
   color: var(--muted);
 }
+
+/* ---- 往期成绩（M5） ---- */
+.past-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.past-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.past-item:hover { background: #f8fafc; }
+.past-item input {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--brand);
+  cursor: pointer;
+}
+.past-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.past-meta {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+.past-unknown {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* 删除按钮：小、灰，hover 变红（盖掉全局 button 的蓝底大按钮） */
+.past-del {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+.past-del:hover:not(:disabled) {
+  color: var(--bad);
+  border-color: var(--bad);
+  background: #fef2f2;
+}
+.past-del:disabled { opacity: .5; cursor: default; }
+.past-empty {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.past-err {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--bad);
+}

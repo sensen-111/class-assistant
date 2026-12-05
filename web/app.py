@@ -21,12 +21,13 @@ import webbrowser
 from datetime import datetime
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, Request, UploadFile
+from fastapi import FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from store import list_exams_many
+from store import (delete_exam, delete_past_cache, export_past,
+                   history_exams, list_exams_many)
 from validate import check_file
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -63,7 +64,8 @@ CORE_RUN = os.path.join(PROJECT_ROOT, "core_run.py")
 DATA_DIR = os.path.join(BASE, "data")
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 OUTPUT_DIR = os.path.join(DATA_DIR, "outputs")
-for d in (UPLOAD_DIR, OUTPUT_DIR):
+META_DIR = os.path.join(DATA_DIR, "meta")          # 每次生成后存档 meta（含各科满分）
+for d in (UPLOAD_DIR, OUTPUT_DIR, META_DIR):
     os.makedirs(d, exist_ok=True)
 
 ALLOWED_EXT = (".xlsx", ".xlsm", ".csv")
@@ -88,6 +90,46 @@ def _recent_uploads(n=10):
     return files[:n]
 
 
+def _parse_past(raw):
+    """把表单的 "期中,期末模拟"（也认全角逗号）和 JSON 的 ["期中"] 统一成去重列表。"""
+    if not raw:
+        return []
+    if isinstance(raw, (list, tuple)):
+        items = raw
+    elif isinstance(raw, str):
+        items = raw.replace("，", ",").split(",")
+    else:
+        items = [raw]
+    names = []
+    for item in items:
+        n = str(item or "").strip()
+        if n and n not in names:
+            names.append(n)
+    return names
+
+
+def _archive_meta(run_id):
+    """把这次运行 analysis.json 的 meta 存到 data/meta/<run_id>.json。
+
+    库里只存分数、不存满分，往期导出时靠这份存档找回「各科满分」。
+    读不到/写不了都只是少一条存档，绝不影响本次生成结果。
+    """
+    try:
+        src = os.path.join(PROJECT_ROOT, "输出", "analysis.json")
+        if not os.path.isfile(src):
+            return
+        with open(src, "r", encoding="utf-8") as f:
+            meta = (json.load(f) or {}).get("meta")
+        if not isinstance(meta, dict):
+            return
+        os.makedirs(META_DIR, exist_ok=True)
+        dst = os.path.join(META_DIR, "%s.json" % os.path.basename(run_id))
+        with open(dst, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=1)
+    except (OSError, ValueError, TypeError):
+        pass
+
+
 @app.get("/")
 def index(request: Request):
     return templates.TemplateResponse(
@@ -99,6 +141,7 @@ def index(request: Request):
 async def api_check(
     files: list[UploadFile] = File(default=[]),
     file: UploadFile | None = File(default=None),
+    past: str = Form(default=""),
 ):
     """一次收 1~N 个成绩表（M3 多文件；`file` 保留给 M2 前端兼容）。
 
@@ -174,6 +217,29 @@ async def api_check(
     # 一张表里有哪些考试（给前端勾选用）。读不出来就是 []，不挡路。
     exams = list_exams_many(saved_paths)
 
+    # 往期成绩：勾了才导出，导出只喂给 core_run，不会重复入库（不调用 import_csv）
+    past_names = _parse_past(past)
+    past_ok = []
+    if past_names:
+        extra_exams = []
+        for name in past_names:
+            if name in exams:
+                # 本次表里已经有同一场：新数据优先，不再导一份（否则两场重名）
+                past_ok.append({"name": name, "ok": True})
+                continue
+            try:
+                _exported, warn = export_past(name)
+            except Exception as e:  # noqa: BLE001 - 单场失败不挡其它场次
+                past_ok.append({"name": name, "ok": False})
+                all_errors.append("[往期 %s] %s" % (name, str(e) or "导出失败"))
+                continue
+            entry = {"name": name, "ok": True}
+            if warn:
+                entry["warn"] = warn
+            past_ok.append(entry)
+            extra_exams.append(name)
+        exams = exams + [n for n in extra_exams if n not in exams]
+
     ok = all(f["ok"] for f in file_results) and not all_errors
     resp = {
         "ok": ok,
@@ -183,6 +249,8 @@ async def api_check(
         "warnings": all_warnings,
         "exams": exams,
     }
+    if past_names:
+        resp["past_ok"] = past_ok
     if len(file_results) == 1:
         # 单文件保持 M2 的显示效果：info 合并该文件的 info，saved_as 仍是两段式
         info = {"文件数": "1 个", "总大小": "%.1f KB" % (file_results[0]["size_kb"])}
@@ -196,6 +264,39 @@ async def api_check(
                         "总大小": "%.1f KB" % (total / 1024)}
         resp["saved_as"] = stamp
     return JSONResponse(resp)
+
+
+@app.get("/api/history")
+def api_history():
+    """库里已有的往期场次（契约 2.1）。任何异常都 200 + ok:false，别 500。"""
+    try:
+        return {"ok": True, "exams": history_exams()}
+    except Exception as e:  # noqa: BLE001
+        return {"ok": False, "errors": ["读取往期成绩失败：%s" % e]}
+
+
+@app.post("/api/delete-exam")
+async def api_delete_exam(request: Request):
+    """删掉库里一整场（契约 2.2），学生档案保留。"""
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001 - 空 body / 坏 json 都按没给名字处理
+        body = None
+    raw = body.get("name") if isinstance(body, dict) else None
+    name = raw.strip() if isinstance(raw, str) else ""
+    if not name:
+        return JSONResponse({"ok": False, "errors": ["要删哪一场？"]}, status_code=400)
+
+    try:
+        deleted = delete_exam(name)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "errors": ["删除失败：%s" % e]},
+                            status_code=500)
+    if not deleted:
+        return JSONResponse({"ok": False, "errors": ["库里没有这场：%s" % name]},
+                            status_code=404)
+    delete_past_cache(name)          # 别让下次再导出一个已删除的场次
+    return {"ok": True, "deleted": deleted, "name": name}
 
 
 def _build_summary(src_path, want_exams=None):
@@ -291,6 +392,39 @@ async def api_run(request: Request):
             status_code=500,
         )
 
+    # 往期成绩：导出后复制进这次的数据目录，再照常 scan_dir（多几个文件不影响逻辑层）。
+    # 传了往期就必须用目录当数据源，否则单文件模式下 core_run 读不到复制进去的往期表。
+    past_names = _parse_past(body.get("past"))
+    run_src = path
+    if past_names:
+        have = list_exams_many([path])
+        dst_dir = path if os.path.isdir(path) else os.path.dirname(path)
+        past_errors = []
+        # 先清掉这个目录里上一次留下的「往期-*.xlsx」：老师可能第一次勾了期中、
+        # 不重新体检就把勾选改成期末模拟再生成一次 —— 不清的话期中会留在目录里
+        # 被一起读进去（不勾场次时报告里就会莫名多出一场）。
+        try:
+            for fn in os.listdir(dst_dir):
+                if fn.startswith("往期-") and fn.lower().endswith((".xlsx", ".xlsm")):
+                    try:
+                        os.remove(os.path.join(dst_dir, fn))
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+        for name in past_names:
+            if name in have:
+                continue          # 本次表里已有这场，别导两份（重名会被逻辑层改名为「期中（文件名）」）
+            try:
+                exported, _warn = export_past(name)
+                # 导出文件名已经带「往期-」前缀，原样拷进时间戳目录
+                shutil.copy2(exported, os.path.join(dst_dir, os.path.basename(exported)))
+            except Exception as e:  # noqa: BLE001 - 契约：往期导出失败不半跑
+                past_errors.append("[往期 %s] %s" % (name, str(e) or "导出失败"))
+        if past_errors:
+            return JSONResponse({"ok": False, "errors": past_errors}, status_code=400)
+        run_src = dst_dir
+
     # 可选：只分析老师勾选的场次。缺省 / 空数组 / null 都等于「全部分析」（M1 行为）。
     want_exams = []
     raw_exams = body.get("exams")
@@ -303,7 +437,7 @@ async def api_run(request: Request):
     extra_args = []
     if want_exams:
         # 目录（多文件）或单个文件都能给出该数据源里所有场次
-        available = list_exams_many([path])
+        available = list_exams_many([run_src])
         missing = [n for n in want_exams if n not in available]
         if missing:
             return JSONResponse(
@@ -320,7 +454,7 @@ async def api_run(request: Request):
     t0 = time.time()
     try:
         proc = subprocess.run(
-            [sys.executable, CORE_RUN, path] + extra_args,
+            [sys.executable, CORE_RUN, run_src] + extra_args,
             cwd=PROJECT_ROOT,
             capture_output=True,
             text=True,
@@ -366,9 +500,12 @@ async def api_run(request: Request):
                     "url": "/download/%s/%s" % (run_id, quote(fn)),
                 })
 
+    # 存档这次的 meta（考试 + 各科满分），往后导出往期时靠它还原满分制
+    _archive_meta(run_id)
+
     return JSONResponse({"ok": True, "run_id": run_id, "elapsed": elapsed,
                          "files": files, "log": log[-1500:],
-                         "summary": _build_summary(path, want_exams)})
+                         "summary": _build_summary(run_src, want_exams)})
 
 
 @app.get("/download/{run_id}/{filename}")

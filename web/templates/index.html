@@ -70,6 +70,14 @@
       <p class="exam-warn" id="examWarn" hidden>至少留一场</p>
     </section>
 
+    <section class="card" id="historyBox" hidden>
+      <h2>往期成绩</h2>
+      <p class="exam-tip">以前分析过的场次留在这里，勾上就能和这次的表一起比。</p>
+      <div class="past-list" id="pastList"></div>
+      <p class="past-empty" id="pastEmpty" hidden>还没有往期成绩。跑完一次之后，这里会留着分析过的场次，下次可以直接勾进来一起比。</p>
+      <p class="past-err" id="historyErr" hidden></p>
+    </section>
+
     <section class="card" id="runbox" hidden>
       <h2>生成报告</h2>
       <p class="hint">体检通过就可以跑了：Word 老师版、Word 学生版、家长群长图，三份一起出。</p>
@@ -103,6 +111,10 @@
     const examWarn = document.getElementById('examWarn');
     let examNames = [];
     let examChecked = [];
+    // 往期成绩：pastInfo 是 /api/history 的原始条目，pastNames/pastChecked 等长
+    let pastInfo = [];
+    let pastNames = [];
+    let pastChecked = [];
 
     function esc(s) {
       return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -274,6 +286,129 @@
       return examNames.filter((_, i) => examChecked[i]);
     }
 
+    // ---- 往期成绩（M5）：列出库里已有场次，勾上一起分析，可逐场删除 ----
+    const historyBox = document.getElementById('historyBox');
+    const pastList = document.getElementById('pastList');
+    const pastEmpty = document.getElementById('pastEmpty');
+    const historyErr = document.getElementById('historyErr');
+
+    function selectedPast() {
+      return pastNames.filter((_, i) => pastChecked[i]);
+    }
+
+    // 考试名是用户数据：全部走 textContent / createElement，不拼 innerHTML
+    function paintPast() {
+      pastList.innerHTML = '';   // 只清空容器，内容逐节点创建
+      pastNames.forEach((name, i) => {
+        const info = pastInfo[i] || {};
+        const row = document.createElement('div');
+        row.className = 'past-item';
+
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.dataset.i = String(i);
+        cb.checked = !!pastChecked[i];
+        row.appendChild(cb);
+
+        const nm = document.createElement('span');
+        nm.className = 'past-name';
+        nm.textContent = name;
+        row.appendChild(nm);
+
+        const meta = document.createElement('span');
+        meta.className = 'past-meta';
+        meta.textContent = (info.people != null ? info.people : '?') + ' 人 · ' +
+                           (info.subjects != null ? info.subjects : '?') + ' 科';
+        row.appendChild(meta);
+
+        if (info.fulls == null) {
+          const unk = document.createElement('span');
+          unk.className = 'past-unknown';
+          unk.textContent = '满分未知';
+          row.appendChild(unk);
+        }
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'past-del';
+        del.dataset.i = String(i);
+        del.textContent = '删除';
+        row.appendChild(del);
+
+        pastList.appendChild(row);
+      });
+      pastEmpty.hidden = pastNames.length > 0;
+    }
+
+    // 重新渲染时按名字保留原勾选状态，新出现的场次默认勾上
+    function renderPast(exams) {
+      const old = {};
+      pastNames.forEach((n, i) => { old[n] = pastChecked[i]; });
+      const list = Array.isArray(exams) ? exams : [];
+      const kept = list.filter(e => e && String(e.name == null ? '' : e.name).trim());
+      pastInfo = kept;
+      pastNames = kept.map(e => String(e.name).trim());
+      pastChecked = pastNames.map(n => (n in old ? old[n] : true));
+      paintPast();
+    }
+
+    async function loadPast() {
+      try {
+        const res = await fetch('/api/history');
+        const data = await res.json();
+        if (!data || !data.ok) return;
+        historyErr.hidden = true;
+        historyErr.textContent = '';
+        renderPast(data.exams || []);
+        historyBox.hidden = false;
+      } catch (e) {
+        // 接口还没上线 / 返回不是 JSON：静默保持原样，不拿红字吓用户
+      }
+    }
+
+    pastList.addEventListener('change', (ev) => {
+      const el = ev.target;
+      if (!el.matches || !el.matches('input[type="checkbox"]')) return;
+      const i = Number(el.dataset.i);
+      if (!Number.isNaN(i) && i >= 0 && i < pastChecked.length) pastChecked[i] = el.checked;
+    });
+
+    pastList.addEventListener('click', async (ev) => {
+      const btn = ev.target.closest ? ev.target.closest('button.past-del') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      const i = Number(btn.dataset.i);
+      const name = pastNames[i];
+      if (name == null) return;
+      if (!confirm('确定删掉「' + name + '」这一场吗？删了库里就没有了，不能撤回。')) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch('/api/delete-exam', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({name: name})
+        });
+        const data = await res.json();
+        if (data && data.ok) {
+          pastInfo.splice(i, 1);
+          pastNames.splice(i, 1);
+          pastChecked.splice(i, 1);
+          historyErr.hidden = true;
+          historyErr.textContent = '';
+          paintPast();   // 移掉这一行，剩下的行重新编号
+        } else {
+          const errs = (data && data.errors) || ['删除失败'];
+          historyErr.textContent = errs.join('；');
+          historyErr.hidden = false;
+          btn.disabled = false;
+        }
+      } catch (e) {
+        historyErr.textContent = '删除请求失败：' + e;
+        historyErr.hidden = false;
+        btn.disabled = false;
+      }
+    });
+
     // ↑↓ 调顺序：名字和勾选状态一起换，然后重画
     examList.addEventListener('click', (ev) => {
       const btn = ev.target.closest ? ev.target.closest('button.mv') : null;
@@ -315,6 +450,7 @@
           const picked = selectedExams();
           if (picked.length) body.exams = picked;
         }
+        body.past = selectedPast();
         const res = await fetch('/api/run', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
@@ -324,6 +460,7 @@
         if (data.ok) {
           status.textContent = '✓ 生成完成，用时 ' + data.elapsed + ' 秒';
           renderRunSummary(data.summary);
+          loadPast();   // 刚跑完的场次应该出现在往期里
           document.getElementById('files').innerHTML =
             '<ul class="downloads">' + data.files.map(f =>
               '<li><a href="' + esc(f.url) + '">' + esc(f.name) + '</a>' +
@@ -351,6 +488,7 @@
       try {
         const fd = new FormData();
         for (const f of fileInput.files) fd.append('files', f);
+        fd.append('past', selectedPast().join(','));
         const res = await fetch('/api/check', {method: 'POST', body: fd});
         render(await res.json());
       } catch (e) {
@@ -360,6 +498,9 @@
         submitBtn.textContent = '提交';
       }
     });
+
+    // 页面加载完就把库里已有的场次拉出来
+    loadPast();
   </script>
 </body>
 </html>
