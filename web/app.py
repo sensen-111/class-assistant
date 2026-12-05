@@ -404,7 +404,7 @@ def page_timetable(request: Request):
         tt = {"title": "班级课表", "cols": TT_COLS,
               "rows": [{"time": s} for s in TT_SLOTS]}
     return _render(request, "timetable.html", {
-        "nav": "",
+        "nav": "timetable",
         "tt_json": json.dumps(tt, ensure_ascii=False),
     })
 
@@ -462,21 +462,23 @@ async def api_timetable_save(request: Request):
 
 
 @app.get("/import")
-def page_import(request: Request):
+def page_import(request: Request, t: str = "exam"):
     return _render(request, "import.html", {
         "nav": "import",
+        "tab": "quiz" if t == "quiz" else "exam",
         "uploads": _recent_uploads(),
     })
 
 
 @app.get("/data")
-def page_data(request: Request):
+def page_data(request: Request, t: str = "exam"):
     try:
         exams = history_exams()
     except Exception:
         exams = []
     return _render(request, "data.html", {
         "nav": "data",
+        "tab": "quiz" if t == "quiz" else "exam",
         "exams": exams,
     })
 

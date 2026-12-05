@@ -1,9 +1,25 @@
 {% extends "base.html" %}
-{% block title %}导入成绩 · 班级小助手{% endblock %}
+{% block title %}导入数据 · 班级小助手{% endblock %}
 {% block main %}
 <div class="page-head">
-  <h1>导入成绩</h1>
+  <h1>导入数据</h1>
 </div>
+
+<div class="page-tabs">
+  <a class="ptab{% if tab != 'quiz' %} on{% endif %}" href="/import">成绩</a>
+  <a class="ptab{% if tab == 'quiz' %} on{% endif %}" href="/import?t=quiz">试题</a>
+</div>
+
+{% if tab == 'quiz' %}
+<section class="card">
+  <div class="empty-state">
+    <p class="badge">待开发</p>
+    <p class="es-title">试题这块最后做</p>
+    <p class="es-text">打算这么来：先导入课本目录，再挑几道典型题录进来，分成基础 / 中档 / 难。<br>
+      平时改卷子、改作业遇到好题顺手加一条，库就慢慢厚了。</p>
+  </div>
+</section>
+{% else %}
 
     <section class="card">
       <h2>上传成绩表</h2>
@@ -73,6 +89,7 @@
       </ul>
     </section>
     {% endif %}
+{% endif %}
 {% endblock %}
 {% block script %}
 <script src="/static/js/import.js"></script>

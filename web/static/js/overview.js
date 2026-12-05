@@ -170,7 +170,7 @@
     var box = document.getElementById('ttBox');
     if (!box) return;
     box.innerHTML = '<p class="tt-none">目前还没有导入课表</p>' +
-      '<a class="tt-go" href="/timetable">去导入 →</a>';
+      '<a class="tt-go" href="/timetable">去导入（那里能下模板）→</a>';
   }
 
   if (tt) { renderTimetable(tt); } else { renderNoTimetable(); }

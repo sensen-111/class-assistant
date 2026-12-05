@@ -5,30 +5,41 @@
   <h1>已有数据</h1>
 </div>
 
-    <section class="card">
-      <h2>成绩库</h2>
-      <div class="exam-list" id="examList"></div>
-      <p class="exam-order-tip">右键点一场可以改名。</p>
-      <p class="exam-warn" id="examWarn" hidden>至少留一场</p>
-      <p class="past-empty" id="empty" hidden>
-        库里还没有成绩。先去「<a href="/import">导入成绩</a>」传一份表。
-      </p>
-    </section>
+<div class="page-tabs">
+  <a class="ptab{% if tab != 'quiz' %} on{% endif %}" href="/data">成绩</a>
+  <a class="ptab{% if tab == 'quiz' %} on{% endif %}" href="/data?t=quiz">试题</a>
+</div>
 
-    <section class="card" id="runbox" hidden>
-      <h2>生成报告</h2>
-      <p class="hint">Word 老师版、Word 学生版、家长群长图，三份一起出。</p>
-      <button type="button" id="run">开始生成</button>
-      <p class="small" id="runstatus"></p>
-      <div id="runSummary" class="run-summary" hidden></div>
-      <div id="files"></div>
-      <pre id="log" class="log" hidden></pre>
-    </section>
+{% if tab == 'quiz' %}
+<section class="card">
+  <div class="empty-state">
+    <p class="badge">待开发</p>
+    <p class="es-title">试题库最后做</p>
+    <p class="es-text">录进来的题会按课本目录归档，标上基础 / 中档 / 难，再打上知识点标签。<br>
+      到时候能按知识点挑题、按难度拼卷。</p>
+  </div>
+</section>
+{% else %}
+<section class="card">
+  <h2>成绩库</h2>
+  <div class="exam-list" id="examList"></div>
+  <p class="exam-order-tip">右键点一场可以改名。</p>
+  <p class="exam-warn" id="examWarn" hidden>至少留一场</p>
+  <p class="past-empty" id="empty" hidden>
+    库里还没有成绩。先去「<a href="/import">导入数据</a>」传一份表。
+  </p>
+</section>
 
-    <section class="card">
-      <h2>试题</h2>
-      <p class="hint">待开发</p>
-    </section>
+<section class="card" id="runbox" hidden>
+  <h2>生成报告</h2>
+  <p class="hint">Word 老师版、Word 学生版、家长群长图，三份一起出。</p>
+  <button type="button" id="run">开始生成</button>
+  <p class="small" id="runstatus"></p>
+  <div id="runSummary" class="run-summary" hidden></div>
+  <div id="files"></div>
+  <pre id="log" class="log" hidden></pre>
+</section>
+{% endif %}
 {% endblock %}
 {% block script %}
 <script src="/static/js/data.js"></script>

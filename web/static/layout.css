@@ -261,7 +261,7 @@
 
 /* 课表编辑表 */
 .tt-edit-wrap { overflow-x: auto; margin: 10px 0 14px; }
-.tt-edit { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tt-edit { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: fixed; }
 .tt-edit th, .tt-edit td { border: 1px solid var(--line); padding: 0; text-align: center; }
 .tt-edit th {
   background: #f1f5f9;
@@ -285,8 +285,58 @@
 .tt-edit .tt-c-time .tt-in { font-size: 11.5px; color: #8a97ad; }
 .tt-edit tr.brk td { background: #f8fafc; }
 .tt-edit .tt-c-brk { color: #a9b4c6; font-size: 11.5px; }
-.tpl-link { color: #4a6cf7; font-size: 13px; text-decoration: none; }
-.tpl-link:hover { text-decoration: underline; }
+.tpl-link {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 3px 9px;
+  border: 1px solid #c7d6ea;
+  border-radius: 999px;
+  color: #2f6bbf;
+  background: #f2f7fd;
+  font-size: 12.5px;
+  font-weight: 500;
+  text-decoration: none;
+  vertical-align: middle;
+}
+.tpl-link:hover { background: #e6f0fb; border-color: #9dbbdf; }
+
+/* 页面顶部的「成绩 / 试题」分段 */
+.page-tabs {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  margin-bottom: 16px;
+}
+.ptab {
+  padding: 7px 22px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  color: #64748b;
+  text-decoration: none;
+  transition: background .12s, color .12s;
+}
+.ptab:hover { background: #f1f5f9; color: #334155; }
+.ptab.on { background: #1b3a5c; color: #fff; }
+.ptab.on:hover { background: #1b3a5c; color: #fff; }
+
+.empty-state .es-title {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #334155;
+  margin: 8px 0 6px;
+}
+.empty-state .es-text {
+  font-size: 13px;
+  color: #7c8a9e;
+  line-height: 1.9;
+  margin: 0;
+}
+
+/* 空的提示条不要占一条灰带 */
+p.hint:empty { display: none; }
 
 /* ===== 概览：底部大成绩表 ===== */
 .ov-table-wrap {
