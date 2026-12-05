@@ -22,7 +22,7 @@ from datetime import datetime
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
@@ -66,6 +66,7 @@ DATA_DIR = os.path.join(BASE, "data")
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 OUTPUT_DIR = os.path.join(DATA_DIR, "outputs")
 META_DIR = os.path.join(DATA_DIR, "meta")          # 每次生成后存档 meta（含各科满分）
+PROFILE_PATH = os.path.join(DATA_DIR, "profile.json")   # 年级/班级/学校（第一次进网页时填）
 for d in (UPLOAD_DIR, OUTPUT_DIR, META_DIR):
     os.makedirs(d, exist_ok=True)
 
@@ -131,11 +132,114 @@ def _archive_meta(run_id):
         pass
 
 
+def _load_profile():
+    """读本机存的年级/班级/学校。没存过（或是坏的）就返回 None。"""
+    try:
+        with open(PROFILE_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, dict) and data.get("grade") and data.get("klass"):
+            return data
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _has_analysis():
+    """库里有没有跑过分析（生成时会给每场存一份 meta json）。"""
+    try:
+        return any(n.endswith(".json") for n in os.listdir(META_DIR))
+    except OSError:
+        return False
+
+
 @app.get("/")
-def index(request: Request):
-    return templates.TemplateResponse(
-        request, "index.html", {"uploads": _recent_uploads()}
-    )
+def page_overview(request: Request):
+    profile = _load_profile()
+    if not profile:
+        return RedirectResponse("/setup", status_code=303)
+    return templates.TemplateResponse(request, "overview.html", {
+        "nav": "overview",
+        "profile": profile,
+        "has_analysis": _has_analysis(),
+    })
+
+
+@app.get("/import")
+def page_import(request: Request):
+    return templates.TemplateResponse(request, "import.html", {
+        "nav": "import",
+        "uploads": _recent_uploads(),
+    })
+
+
+@app.get("/data")
+def page_data(request: Request):
+    try:
+        exams = history_exams()
+    except Exception:
+        exams = []
+    return templates.TemplateResponse(request, "data.html", {
+        "nav": "data",
+        "exams": exams,
+    })
+
+
+_ASSISTANT_VIEWS = {
+    "single": ("单次分析",
+               "看某一场考得怎么样：各科平均、及格率、分布、谁掉了。",
+               "各科柱状图 + 分布直方图 + 本场进退步名单。"),
+    "trend": ("进步曲线",
+              "几次考试连起来看：班级总分怎么走、各科怎么走、谁在爬坡谁在滑。",
+              "总分趋势折线 + 各科趋势折线 + 进步最多和退步最多的名单。"),
+    "potential": ("潜力生挖掘",
+                  "总分不高但单科冒尖、或者进步幅度大的学生，别漏了。",
+                  "按「单科得分率 - 本人总分得分率」和「较上次提分」两个维度挑人。"),
+    "vs": ("班级对对碰",
+           "两个班的成绩摆在一起比。",
+           "库里目前只存一个班，要先支持多班级 —— 排在最后。"),
+}
+
+
+@app.get("/assistant/{view}")
+def page_assistant(view: str, request: Request):
+    if view not in _ASSISTANT_VIEWS:
+        return RedirectResponse("/assistant/single", status_code=303)
+    title, sub, todo = _ASSISTANT_VIEWS[view]
+    return templates.TemplateResponse(request, "assistant.html", {
+        "nav": view,
+        "meta": {"title": title, "sub": sub, "todo": todo},
+    })
+
+
+@app.get("/students")
+def page_students(request: Request):
+    return templates.TemplateResponse(request, "students.html", {"nav": "portrait"})
+
+
+@app.get("/reports")
+def page_reports(request: Request, tab: str = "report"):
+    return templates.TemplateResponse(request, "reports.html", {
+        "nav": "print" if tab == "print" else "report",
+    })
+
+
+@app.get("/setup")
+def page_setup(request: Request):
+    return templates.TemplateResponse(request, "setup.html", {"nav": ""})
+
+
+@app.post("/api/profile")
+def api_profile(grade: str = Form(default=""), klass: str = Form(default=""),
+                school: str = Form(default="")):
+    grade = (grade or "").strip()
+    klass = (klass or "").strip()
+    if not grade or not klass:
+        return RedirectResponse("/setup", status_code=303)
+    os.makedirs(DATA_DIR, exist_ok=True)
+    with open(PROFILE_PATH, "w", encoding="utf-8") as f:
+        json.dump({"grade": grade, "klass": klass, "school": (school or "").strip()},
+                  f, ensure_ascii=False, indent=2)
+    return RedirectResponse("/", status_code=303)
 
 
 @app.post("/api/check")

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}成绩报告单 · 班级小助手{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>成绩报告单</h1>
+  <p>导出过的报告都会留在这里：什么时候导的、出自哪一次考试、Word 还是 PDF。</p>
+</div>
+
+<div class="card todo-card" id="print">
+  <span class="todo-badge">M11 来做</span>
+  <h2>还没接上</h2>
+  <p>计划：每次生成完在这里留一条记录，可以重新下载，也可以直接「打印成 PDF」。</p>
+  <p class="small">PDF 走浏览器打印，不装 LibreOffice —— 零依赖、字体不会出岔子。</p>
+</div>
+{% endblock %}

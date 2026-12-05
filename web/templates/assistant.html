@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ meta.title }} · 班级小助手{% endblock %}
+{% block main %}
+<div class="page-head">
+  <h1>{{ meta.title }}</h1>
+  <p>{{ meta.sub }}</p>
+</div>
+
+<div class="card todo-card">
+  <span class="todo-badge">M9 来做</span>
+  <h2>{{ meta.title }}</h2>
+  <p>{{ meta.todo }}</p>
+  <p class="small">数据已经算好了，就在 <code>输出/analysis.json</code> 里 —— 这一步只是把它画到网页上。</p>
+</div>
+{% endblock %}
