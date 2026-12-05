@@ -28,7 +28,34 @@ from fastapi.templating import Jinja2Templates
 from validate import check_file
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.dirname(BASE)          # 上一级就是 core_run.py 所在目录
+
+
+def _find_project_root():
+    """定位逻辑层根目录（core_run.py 所在处）。
+
+    两种布局都要能跑：
+      1) 仓库布局：  <项目根>/web/              → 上一级就是项目根
+      2) 交付布局：  D:\\班级小助手\\web/       → 项目根是 <上一级>\\班级小助手\\
+    也可以用环境变量 CLASSDASH_PROJECT_ROOT 显式指定（优先级最高）。
+    """
+    env = os.environ.get("CLASSDASH_PROJECT_ROOT")
+    if env and os.path.isfile(os.path.join(env, "core_run.py")):
+        return os.path.abspath(env)
+
+    parent = os.path.dirname(BASE)
+    cands = [parent, os.path.join(parent, "班级小助手")]
+    try:
+        cands += [os.path.join(parent, n) for n in sorted(os.listdir(parent))]
+    except OSError:
+        pass
+
+    for c in cands:
+        if os.path.isfile(os.path.join(c, "core_run.py")):
+            return os.path.abspath(c)
+    return os.path.abspath(parent)
+
+
+PROJECT_ROOT = _find_project_root()
 CORE_RUN = os.path.join(PROJECT_ROOT, "core_run.py")
 
 DATA_DIR = os.path.join(BASE, "data")
@@ -122,7 +149,7 @@ async def api_run(request: Request):
 
     if not os.path.exists(CORE_RUN):
         return JSONResponse(
-            {"ok": False, "errors": ["没找到 core_run.py（应该和 web/ 同级）"]},
+            {"ok": False, "errors": ["没找到逻辑层 core_run.py（应该在 %s）" % PROJECT_ROOT]},
             status_code=500,
         )
 
