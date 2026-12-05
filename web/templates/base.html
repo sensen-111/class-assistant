@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}班级小助手{% endblock %}</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <link rel="stylesheet" href="/static/layout.css">
+  <link rel="stylesheet" href="/static/style.css?v={{ ver }}">
+  <link rel="stylesheet" href="/static/layout.css?v={{ ver }}">
   <script>
     // 防呆：如果用户直接双击模板文件（file:// 打开），页面既没样式也没接口
     if (location.protocol === 'file:') {

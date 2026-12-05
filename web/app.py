@@ -33,6 +33,8 @@ from store import (_db, check_same_name, delete_exam, delete_past_cache,
 from validate import check_file
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+# 静态资源版本号：每次重启服务换一个，前端就不会抱着旧的 js/css 不放
+_START = int(time.time())
 
 
 def _find_project_root():
@@ -371,6 +373,7 @@ def _side_ctx():
 def _render(request, name, ctx=None):
     """所有页面都要的左栏信息统一在这里塞进去，模板里不用各写一遍。"""
     c = _side_ctx()
+    c["ver"] = _START
     if ctx:
         c.update(ctx)
     return templates.TemplateResponse(request, name, c)
@@ -528,7 +531,12 @@ def page_assistant(view: str, request: Request):
 
 @app.get("/students")
 def page_students(request: Request):
-    return _render(request, "students.html", {"nav": "portrait"})
+    A = _load_last_analysis()
+    return _render(request, "students.html", {
+        "nav": "portrait",
+        "has_analysis": bool(A and A.get("students")),
+        "data_json": json.dumps(A, ensure_ascii=False) if A else "",
+    })
 
 
 @app.get("/reports")

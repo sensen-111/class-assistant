@@ -3,11 +3,35 @@
 {% block main %}
 <div class="page-head">
   <h1>学生画像</h1>
+  {% if has_analysis %}<p class="page-sub">左边点名字，右边看这个学生的走势。</p>{% endif %}
 </div>
 
-<div class="card todo-card">
-  <span class="todo-badge">待开发</span>
-  <h2>还没做</h2>
-  <p>点名字看这个学生的成绩和排名变化。</p>
+{% if not has_analysis %}
+<div class="card">
+  <div class="empty-state">
+    <p class="badge">还没有数据</p>
+    <p class="es-title">先跑一次分析</p>
+    <p class="es-text">在「已有数据」里勾几场考试、点生成，这里就能点开每个学生看细的了。</p>
+    <p><a class="btn-main" href="/data">去已有数据</a></p>
+  </div>
 </div>
+{% else %}
+<div class="stu-wrap">
+  <aside class="stu-side">
+    <input class="stu-search" id="stuSearch" placeholder="搜名字或学号">
+    <div class="stu-list" id="stuList"></div>
+  </aside>
+  <section class="stu-main" id="stuMain">
+    <div class="stu-empty" id="stuEmpty">← 点左边的名字</div>
+  </section>
+</div>
+{% endif %}
+
+<script type="application/json" id="stuData">{{ data_json | safe }}</script>
+{% endblock %}
+{% block script %}
+{% if has_analysis %}
+<script src="/static/js/echarts.min.js?v={{ ver }}"></script>
+<script src="/static/js/students.js?v={{ ver }}"></script>
+{% endif %}
 {% endblock %}

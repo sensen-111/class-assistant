@@ -62,7 +62,7 @@
 
 {% block script %}
 {% if has_analysis %}
-<script src="/static/js/echarts.min.js"></script>
-<script src="/static/js/overview.js"></script>
+<script src="/static/js/echarts.min.js?v={{ ver }}"></script>
+<script src="/static/js/overview.js?v={{ ver }}"></script>
 {% endif %}
 {% endblock %}
