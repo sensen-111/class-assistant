@@ -141,6 +141,60 @@ def student_rank_history(sid):
     return hist
 
 
+def list_exams_detail():
+    """每场考试一条：名字 / 人数 / 科目数 / 分数条数 / 缺考条数。
+
+    给「往期成绩」列表用：老师要知道库里现在有哪些场、各多少数据，才好决定
+    拿哪几场来比、以及删掉哪些不该留的。
+    """
+    con = connect()
+    cur = con.cursor()
+    cur.execute("SELECT id, name FROM exams ORDER BY id")
+    rows = cur.fetchall()
+    out = []
+    for eid, name in rows:
+        cur.execute(
+            "SELECT COUNT(DISTINCT sid), COUNT(DISTINCT subject), "
+            "       SUM(CASE WHEN score IS NOT NULL THEN 1 ELSE 0 END), "
+            "       SUM(CASE WHEN score IS NULL THEN 1 ELSE 0 END) "
+            "FROM scores WHERE exam_id=?", (eid,))
+        people, subjects, filled, blank = cur.fetchone()
+        out.append({
+            "考试": name,
+            "人数": people or 0,
+            "科目数": subjects or 0,
+            "分数条数": filled or 0,
+            "缺考条数": blank or 0,
+        })
+    con.close()
+    return out
+
+
+def delete_exam(name):
+    """删掉一场考试的全部分数与考次记录，返回删掉的分数条数（0 = 库里没这场）。
+
+    只删这一场：``students`` 里的学生档案保留，因为同名同学很可能还考过别的场次；
+    ``scores`` 按 exam_id 整批删，``exams`` 里那条也删掉，让「往期」列表同步消失。
+    """
+    key = (name or "").strip()
+    if not key:
+        return 0
+    con = connect()
+    cur = con.cursor()
+    cur.execute("SELECT id FROM exams WHERE name=?", (key,))
+    row = cur.fetchone()
+    if not row:
+        con.close()
+        return 0
+    eid = row[0]
+    cur.execute("DELETE FROM scores WHERE exam_id=?", (eid,))
+    n = cur.rowcount or 0
+    cur.execute("DELETE FROM exams WHERE id=?", (eid,))
+    con.commit()
+    con.close()
+    return n
+
+
 def reset():
     """清库：换班/换学期、或测试数据污染时用"""
     con = connect()
@@ -158,6 +212,15 @@ if __name__ == "__main__":
         for e in exam_trend():
             print(f"{e['考试']}: 总分平均 {e['总分平均']} | 人数 {e['人数']} | "
                   + " ".join(f"{s}{v['avg']}" for s, v in e["科目"].items()))
+    elif cmd == "exams":
+        for e in list_exams_detail():
+            print(f"{e['考试']}: {e['人数']} 人 / {e['科目数']} 科 / "
+                  f"{e['分数条数']} 条分数 / {e['缺考条数']} 条缺考")
+    elif cmd == "delete":
+        if len(sys.argv) < 3:
+            raise SystemExit("用法：python db.py delete 考试名")
+        got = delete_exam(sys.argv[2])
+        print(f"已删除「{sys.argv[2]}」的 {got} 条分数" if got else f"库里没有「{sys.argv[2]}」")
     elif cmd == "reset":
         reset()
     elif cmd == "students":
