@@ -71,6 +71,47 @@ form { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 }
 .file input { display: none; }
 
+/* 已选文件清单（多选时出现） */
+.picked-list {
+  flex: 1 1 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.picked-list[hidden] { display: none; }
+.picked-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fbfcfe;
+  font-size: 13px;
+  color: var(--ink);
+}
+.picked-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.picked-x {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--bad);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.picked-x:hover { background: #fef2f2; border-color: var(--bad); }
+
 button {
   border: 0;
   border-radius: 8px;
@@ -88,6 +129,34 @@ button:disabled { opacity: .6; cursor: default; }
 .bad { color: var(--bad); margin: 0 0 8px; }
 .bad-list { margin: 0 0 8px; padding-left: 20px; color: var(--bad); }
 .warn-list { margin: 0 0 8px; padding-left: 20px; color: var(--warn); }
+
+/* 多文件体检：这次读了 N 个文件 */
+.multi-head {
+  margin: 4px 0 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--brand);
+}
+.multi-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin-bottom: 6px;
+  background: #fbfcfe;
+  font-size: 13px;
+}
+.multi-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.multi-size { flex: 0 0 auto; color: var(--muted); font-size: 12px; }
+.multi-ok { flex: 0 0 auto; color: var(--good); font-weight: 600; }
+.multi-bad { flex: 0 0 auto; color: var(--bad); font-weight: 600; }
 
 h3 { font-size: 14px; margin: 12px 0 6px; color: var(--muted); }
 

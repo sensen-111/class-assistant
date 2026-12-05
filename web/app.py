@@ -25,7 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from store import list_exams
+from store import list_exams_many
 from validate import check_file
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -95,19 +95,42 @@ def index(request: Request):
 
 
 @app.post("/api/check")
-async def api_check(file: UploadFile = File(...)):
-    name = file.filename or "未命名"
-    ext = os.path.splitext(name)[1].lower()
-    if ext not in ALLOWED_EXT:
-        return JSONResponse(
-            {"ok": False, "errors": ["只支持 xlsx / csv，收到的是 %s" % (ext or "无扩展名")]},
-            status_code=400,
-        )
+async def api_check(
+    files: list[UploadFile] = File(default=[]),
+    file: UploadFile | None = File(default=None),
+):
+    """一次收 1~N 个成绩表（M3 多文件；`file` 保留给 M2 前端兼容）。
 
-    raw = await file.read()
-    if len(raw) > MAX_MB * 1024 * 1024:
+    所有文件落进**同一个** data/uploads/<stamp>/ 目录，文件名保持原样
+    （core_run.py 会拿文件名当场次名），再把目录当数据源跑。
+    """
+    items = list(files) + ([file] if file else [])
+    if not items:
+        return JSONResponse({"ok": False, "errors": ["没有收到文件"]}, status_code=400)
+
+    # 先整体校验扩展名与体积，任一不合法直接 400，一个字节都不落盘
+    staged = []
+    total = 0
+    for item in items:
+        name = item.filename or "未命名"
+        ext = os.path.splitext(name)[1].lower()
+        if ext not in ALLOWED_EXT:
+            return JSONResponse(
+                {"ok": False, "errors": ["只支持 xlsx / csv，收到的是 %s" % (ext or "无扩展名")]},
+                status_code=400,
+            )
+        raw = await item.read()
+        if len(raw) > MAX_MB * 1024 * 1024:
+            return JSONResponse(
+                {"ok": False, "errors": ["文件超过 %d MB，成绩单不应该这么大" % MAX_MB]},
+                status_code=400,
+            )
+        total += len(raw)
+        staged.append((name, raw))
+
+    if total > MAX_MB * 2 * 1024 * 1024:
         return JSONResponse(
-            {"ok": False, "errors": ["文件超过 %d MB，成绩单不应该这么大" % MAX_MB]},
+            {"ok": False, "errors": ["一次最多传 %d MB" % (MAX_MB * 2)]},
             status_code=400,
         )
 
@@ -117,36 +140,90 @@ async def api_check(file: UploadFile = File(...)):
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     sub = os.path.join(UPLOAD_DIR, stamp)
     os.makedirs(sub, exist_ok=True)
-    base = os.path.basename(name)
-    saved = os.path.join(sub, base)
-    with open(saved, "wb") as f:
-        f.write(raw)
 
-    try:
-        result = check_file(saved)
-    except Exception as e:  # noqa: BLE001
-        result = {"ok": False, "file": name, "errors": ["读取时出错：%s" % e],
-                  "warnings": [], "info": {}}
+    file_results = []
+    all_errors = []
+    all_warnings = []
+    saved_paths = []
+    for name, raw in staged:
+        base = os.path.basename(name)
+        saved = os.path.join(sub, base)
+        with open(saved, "wb") as f:
+            f.write(raw)
+        saved_paths.append(saved)
 
-    result["saved_as"] = "%s/%s" % (stamp, base)
-    result["size_kb"] = round(len(raw) / 1024, 1)
-    # 这张表里有哪些考试（给前端勾选用）。读不出来就是 []，不挡路。
-    result["exams"] = list_exams(saved)
-    return JSONResponse(result)
+        try:
+            result = check_file(saved)
+        except Exception as e:  # noqa: BLE001
+            result = {"ok": False, "file": name, "errors": ["读取时出错：%s" % e],
+                      "warnings": [], "info": {}}
+
+        entry = {
+            "name": result.get("file") or name,
+            "size_kb": round(len(raw) / 1024, 1),
+            "ok": bool(result.get("ok")),
+            "errors": list(result.get("errors") or []),
+            "warnings": list(result.get("warnings") or []),
+            "info": dict(result.get("info") or {}),
+        }
+        file_results.append(entry)
+        all_errors += ["[%s] %s" % (entry["name"], e) for e in entry["errors"]]
+        all_warnings += entry["warnings"]
+
+    # 一张表里有哪些考试（给前端勾选用）。读不出来就是 []，不挡路。
+    exams = list_exams_many(saved_paths)
+
+    ok = all(f["ok"] for f in file_results) and not all_errors
+    resp = {
+        "ok": ok,
+        "count": len(file_results),
+        "files": file_results,
+        "errors": all_errors,
+        "warnings": all_warnings,
+        "exams": exams,
+    }
+    if len(file_results) == 1:
+        # 单文件保持 M2 的显示效果：info 合并该文件的 info，saved_as 仍是两段式
+        info = {"文件数": "1 个", "总大小": "%.1f KB" % (file_results[0]["size_kb"])}
+        info.update(file_results[0]["info"])
+        resp["info"] = info
+        resp["size_kb"] = file_results[0]["size_kb"]
+        resp["file"] = file_results[0]["name"]      # M2 前端/脚本读的顶层字段
+        resp["saved_as"] = "%s/%s" % (stamp, os.path.basename(saved_paths[0]))
+    else:
+        resp["info"] = {"文件数": "%d 个" % len(file_results),
+                        "总大小": "%.1f KB" % (total / 1024)}
+        resp["saved_as"] = stamp
+    return JSONResponse(resp)
 
 
 @app.post("/api/run")
 async def api_run(request: Request):
-    """用已经体检过的文件跑一次完整流程。body: {"saved_as": "目录/文件名"}"""
+    """用已经体检过的数据源跑一次完整流程。
+
+    body: {"saved_as": "目录"}（多文件，M3）或 {"saved_as": "目录/文件名"}（单文件，M2 兼容）
+    """
     body = await request.json()
     saved_as = str(body.get("saved_as") or "")
-    # saved_as 形如 "20261205-135958/03第二次月考.xlsx"，逐段 basename 防路径穿越
+    # saved_as 形如 "20261205-135958" 或 "20261205-135958/03第二次月考.xlsx"，
+    # 逐段 basename 防路径穿越
     parts = [os.path.basename(p) for p in saved_as.replace("\\", "/").split("/") if p]
-    if len(parts) != 2:
+    if len(parts) not in (1, 2):
         return JSONResponse({"ok": False, "errors": ["找不到刚上传的文件，请重新上传"]},
                             status_code=400)
-    path = os.path.join(UPLOAD_DIR, parts[0], parts[1])
-    if not os.path.isfile(path):
+    # "." / ".." 拼进来会指到 UPLOAD_DIR 本身或它的上级，不是我们落盘出来的名字，一律不认
+    if any(p in (".", "..") for p in parts):
+        return JSONResponse({"ok": False, "errors": ["找不到刚上传的文件，请重新上传"]},
+                            status_code=400)
+    path = os.path.join(UPLOAD_DIR, *parts)
+    # 再确认一次没被 basename/拼接绕过（UPLOAD_DIR 之外一律不认）
+    upload_root = os.path.abspath(UPLOAD_DIR)
+    if not (os.path.abspath(path) == upload_root
+            or os.path.abspath(path).startswith(upload_root + os.sep)):
+        return JSONResponse({"ok": False, "errors": ["找不到刚上传的文件，请重新上传"]},
+                            status_code=400)
+    # 一段式是目录（多文件），两段式是文件（单文件，M2 兼容）
+    if not os.path.exists(path):
         return JSONResponse({"ok": False, "errors": ["找不到刚上传的文件，请重新上传"]},
                             status_code=400)
 
@@ -167,7 +244,8 @@ async def api_run(request: Request):
 
     extra_args = []
     if want_exams:
-        available = list_exams(path)
+        # 目录（多文件）或单个文件都能给出该数据源里所有场次
+        available = list_exams_many([path])
         missing = [n for n in want_exams if n not in available]
         if missing:
             return JSONResponse(

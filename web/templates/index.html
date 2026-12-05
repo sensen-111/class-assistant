@@ -43,10 +43,11 @@
 
       <form id="form" action="/api/check" method="post" enctype="multipart/form-data">
         <label class="file">
-          <input type="file" id="file" name="file" accept=".xlsx,.xlsm,.csv" required>
+          <input type="file" id="file" name="file" accept=".xlsx,.xlsm,.csv" multiple required>
           <span id="picked">选择文件…</span>
         </label>
         <button type="submit" id="submit">提交</button>
+        <div class="picked-list" id="pickedList" hidden></div>
       </form>
 
       <p class="small">文件只在本机处理，不会上传到任何服务器。</p>
@@ -55,6 +56,7 @@
     <section class="card" id="result" hidden>
       <h2>检查结果</h2>
       <div id="verdict"></div>
+      <div id="fileSummary" hidden></div>
       <div id="errors"></div>
       <div id="warnings"></div>
       <div id="info"></div>
@@ -89,6 +91,8 @@
   <script>
     const fileInput = document.getElementById('file');
     const picked = document.getElementById('picked');
+    const pickedList = document.getElementById('pickedList');
+    const fileSummary = document.getElementById('fileSummary');
     const form = document.getElementById('form');
     const resultBox = document.getElementById('result');
     const submitBtn = document.getElementById('submit');
@@ -97,19 +101,82 @@
     const examWarn = document.getElementById('examWarn');
     let examNames = [];
 
-    fileInput.addEventListener('change', () => {
-      picked.textContent = fileInput.files.length ? fileInput.files[0].name : '选择文件…';
-    });
-
     function esc(s) {
       return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
     }
+
+    // 已选清单：1 个显示文件名，多个显示「已选 N 个文件」+ 逐行清单
+    // keepList：从清单里移除后剩 1 个时仍保留清单，否则没法把最后一个也移除掉
+    function refreshPicked(keepList) {
+      const n = fileInput.files.length;
+      if (!n) {
+        picked.textContent = '选择文件…';
+        pickedList.innerHTML = '';
+        pickedList.hidden = true;
+        return;
+      }
+      picked.textContent = n === 1 ? fileInput.files[0].name : '已选 ' + n + ' 个文件';
+      if (n < 2 && !keepList) {
+        pickedList.innerHTML = '';
+        pickedList.hidden = true;
+        return;
+      }
+      pickedList.innerHTML = Array.from(fileInput.files).map((f, i) =>
+        '<div class="picked-item">' +
+          '<span class="picked-name">' + esc(f.name) + '</span>' +
+          '<button type="button" class="picked-x" data-i="' + i + '" title="移除">×</button>' +
+        '</div>').join('');
+      pickedList.hidden = false;
+    }
+
+    // 单个移除：用 DataTransfer 重建 fileInput.files
+    function removeFileAt(idx) {
+      const dt = new DataTransfer();
+      Array.from(fileInput.files).forEach((f, i) => {
+        if (i !== idx) dt.items.add(f);
+      });
+      fileInput.files = dt.files;
+      refreshPicked(true);
+    }
+
+    fileInput.addEventListener('change', () => refreshPicked());
+
+    pickedList.addEventListener('click', (ev) => {
+      const btn = ev.target.closest ? ev.target.closest('.picked-x') : null;
+      if (!btn) return;
+      ev.preventDefault();
+      removeFileAt(Number(btn.getAttribute('data-i')));
+    });
 
     function render(data) {
       const ok = data.ok && !(data.errors && data.errors.length);
       document.getElementById('verdict').innerHTML =
         ok ? '<p class="good">✓ 这份表能读，可以往下一步走。</p>'
            : '<p class="bad">✗ 这份表有问题，先按下面改一下。</p>';
+
+      // 多文件体检：count > 1 才显示「这次读了 N 个文件」；单文件保持 M2 原样
+      const fileList = data.files || [];
+      const cnt = Number(data.count || fileList.length || 0);
+      if (cnt > 1) {
+        fileSummary.innerHTML =
+          '<p class="multi-head">这次读了 ' + cnt + ' 个文件</p>' +
+          fileList.map(f => {
+            const fok = f.ok && !(f.errors && f.errors.length);
+            const ferrs = f.errors || [];
+            return '<div class="multi-file">' +
+              '<span class="multi-name">' + esc(f.name) + '</span>' +
+              '<span class="multi-size">' + esc(f.size_kb) + ' KB</span>' +
+              '<span class="' + (fok ? 'multi-ok' : 'multi-bad') + '">' + (fok ? '✓' : '✗') + '</span>' +
+            '</div>' +
+            (ferrs.length
+              ? '<ul class="bad-list">' + ferrs.map(e => '<li>' + esc(e) + '</li>').join('') + '</ul>'
+              : '');
+          }).join('');
+        fileSummary.hidden = false;
+      } else {
+        fileSummary.innerHTML = '';
+        fileSummary.hidden = true;
+      }
 
       const errs = data.errors || [];
       document.getElementById('errors').innerHTML = errs.length
@@ -217,7 +284,7 @@
       submitBtn.textContent = '检查中…';
       try {
         const fd = new FormData();
-        fd.append('file', fileInput.files[0]);
+        for (const f of fileInput.files) fd.append('files', f);
         const res = await fetch('/api/check', {method: 'POST', body: fd});
         render(await res.json());
       } catch (e) {

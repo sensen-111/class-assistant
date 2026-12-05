@@ -61,6 +61,53 @@ def _loader():
     return mod
 
 
+def _flatten_files(paths):
+    """把入参（文件或目录的混合）展平成文件列表，保持传入顺序。
+
+    目录交给逻辑层 scan_dir：自然排序（01、02、10）与 core_run 完全一致。
+    """
+    files = []
+    for p in paths or []:
+        try:
+            if os.path.isdir(p):
+                files += list(_loader().scan_dir(p))
+            elif os.path.isfile(p):
+                files.append(p)
+        except (Exception, SystemExit):  # noqa: BLE001 - 某个目录读不了就跳过，不挡路
+            continue
+    return files
+
+
+def list_exams_many(paths: list[str]) -> list[str]:
+    """多个文件（或目录）的场次合并去重，保持出现顺序。
+
+    必须走逻辑层的 load_many（不是逐文件 load_rows），否则多文件里重名的场次
+    拿不到 core_run 用的那个加注名（「期中（A-两场）」），用户勾了就会被 400 拒。
+    """
+    files = _flatten_files(paths)
+    if not files:
+        return []
+
+    old = os.environ.get("DSH_NOWARN")
+    os.environ["DSH_NOWARN"] = "1"          # 体检时别重复打 load_many 的重名警告
+    try:
+        rows = _loader().load_many(files)
+    except (Exception, SystemExit):         # noqa: BLE001 - 读不出来就是没有场次
+        rows = []
+    finally:
+        if old is None:
+            os.environ.pop("DSH_NOWARN", None)
+        else:
+            os.environ["DSH_NOWARN"] = old
+
+    seen = []
+    for r in rows or []:
+        e = (r.get("考试") or "").strip()
+        if e and e not in seen:
+            seen.append(e)
+    return seen
+
+
 def list_exams(xlsx_path: str) -> list[str]:
     """读一份成绩表，返回里面出现的考试名（按出现顺序去重）。出错返回 []。
 
