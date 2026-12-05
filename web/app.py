@@ -10,6 +10,7 @@
 用法：python app.py    然后浏览器会自动打开 127.0.0.1:8000
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -197,6 +198,63 @@ async def api_check(
     return JSONResponse(resp)
 
 
+def _build_summary(src_path, want_exams=None):
+    """从 PROJECT_ROOT/输出/analysis.json 的 meta 里攒出这次运行的 summary。
+
+    只做「告诉前端这次到底分析了什么」，所以整段都是尽力而为：
+    文件没生成、JSON 坏了、字段缺失/类型不对，一律当成没有这一项，
+    最坏返回 {}，绝不让 /api/run 因为它 500（契约明确要求）。
+
+    want_exams：老师这次勾选的场次（空 = 全选）。用来区分「他自己取消的」
+    和「被 4 场上限截断的」，两者文案不一样。
+    """
+    try:
+        analysis = os.path.join(PROJECT_ROOT, "输出", "analysis.json")
+        with open(analysis, "r", encoding="utf-8") as f:
+            meta = (json.load(f) or {}).get("meta") or {}
+        if not isinstance(meta, dict):
+            return {}
+
+        summary = {}
+        # 直接同名的四项：有才放，值原样透传
+        for key in ("班级", "人数", "缺考记录数", "满分"):
+            if key in meta and meta[key] is not None:
+                summary[key] = meta[key]
+        # 考试前端要 join 成「读了 N 场：…」，必须是数组，坏了就当没有
+        exams_meta = meta.get("考试")
+        if isinstance(exams_meta, (list, tuple)):
+            summary["考试"] = list(exams_meta)
+        # 科目只报个数（前端 chip 是「N 个科目」，不列全名）
+        subjects = meta.get("科目")
+        if isinstance(subjects, (list, tuple)):
+            summary["科目数"] = len(subjects)
+
+        # 「跳过」只在真的「被丢掉了」时出现，而且要分清是哪一种，文案才不会说错：
+        #   a) 老师自己取消了勾选 → 数据源里有、但他没勾
+        #   b) 超了「一次最多 4 场」被程序截断 → 没勾选时，数据源里的场次比分析的多
+        # 注意：勾选了场次时 core_run 走 --exams 分支，不会触发 4 场上限，
+        # 所以这两种情况互斥，用 scope 有没有值就能分开。
+        try:
+            scope = [str(x).strip() for x in (want_exams or []) if str(x).strip()]
+            available = list_exams_many([src_path])
+            if scope:
+                skipped = [e for e in available if e not in scope]
+                reason = "未勾选"
+            else:
+                skipped = [e for e in available
+                           if e not in (summary.get("考试") or [])]
+                reason = "上限"
+            if skipped:
+                summary["跳过"] = skipped
+                summary["跳过原因"] = reason
+        except Exception:  # noqa: BLE001 - 算不出来就不报跳过，不能影响主流程
+            pass
+
+        return summary
+    except Exception:  # noqa: BLE001 - 读不到/解析失败都当没有 summary
+        return {}
+
+
 @app.post("/api/run")
 async def api_run(request: Request):
     """用已经体检过的数据源跑一次完整流程。
@@ -306,7 +364,8 @@ async def api_run(request: Request):
                 })
 
     return JSONResponse({"ok": True, "run_id": run_id, "elapsed": elapsed,
-                         "files": files, "log": log[-1500:]})
+                         "files": files, "log": log[-1500:],
+                         "summary": _build_summary(path, want_exams)})
 
 
 @app.get("/download/{run_id}/{filename}")

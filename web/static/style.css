@@ -221,3 +221,38 @@ table th { background: #f8fafc; width: 34%; color: var(--muted); font-weight: 50
   font-size: 12px;
   color: var(--bad);
 }
+
+/* 生成完成后的摘要（M4）：这次读了哪几场、多少人、多少缺考 */
+.run-summary {
+  margin: 10px 0 0;
+}
+.run-summary[hidden] { display: none; }
+.run-summary .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  display: inline-block;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.6;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.run-summary .skip-note {
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 1.6;
+}

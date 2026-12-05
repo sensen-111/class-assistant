@@ -74,6 +74,7 @@
       <p class="hint">体检通过就可以跑了：Word 老师版、Word 学生版、家长群长图，三份一起出。</p>
       <button type="button" id="run">开始生成</button>
       <p class="small" id="runstatus"></p>
+      <div id="runSummary" class="run-summary" hidden></div>
       <div id="files"></div>
       <pre id="log" class="log" hidden></pre>
     </section>
@@ -148,6 +149,38 @@
       removeFileAt(Number(btn.getAttribute('data-i')));
     });
 
+    // 生成结果页的 summary：没有 / 为空 / 考试为空 → 整块保持 hidden，页面和 M1~M3 一模一样
+    function renderRunSummary(summary) {
+      const box = document.getElementById('runSummary');
+      if (!box) return;
+      const exams = (summary && Array.isArray(summary.考试))
+        ? summary.考试.map(s => String(s == null ? '' : s).trim()).filter(Boolean)
+        : [];
+      if (!summary || !exams.length) {
+        box.innerHTML = '';
+        box.hidden = true;
+        return;
+      }
+      const chips = ['<span class="chip">读了 ' + exams.length + ' 场：' + exams.map(esc).join('、') + '</span>'];
+      // 缺字段 / 为 0 的 chip 不显示（0 条缺考是噪音）
+      if (summary.人数) chips.push('<span class="chip">' + esc(summary.人数) + ' 名学生</span>');
+      if (summary.满分) chips.push('<span class="chip">满分 ' + esc(summary.满分) + '</span>');
+      if (summary.缺考记录数) chips.push('<span class="chip">缺考 ' + esc(summary.缺考记录数) + ' 条</span>');
+      let html = '<div class="chips">' + chips.join('') + '</div>';
+      const skipped = Array.isArray(summary.跳过)
+        ? summary.跳过.map(s => String(s == null ? '' : s).trim()).filter(Boolean)
+        : [];
+      if (skipped.length) {
+        // 「被 4 场上限截断」和「你自己取消的」是两件事，文案不能混
+        const why = summary.跳过原因 === '上限'
+          ? '这次只算了最近 4 场，另外 ' + skipped.length + ' 场没进报告：'
+          : '你自己取消了 ' + skipped.length + ' 场，没进报告：';
+        html += '<p class="skip-note">' + why + skipped.map(esc).join('、') + '</p>';
+      }
+      box.innerHTML = html;
+      box.hidden = false;
+    }
+
     function render(data) {
       const ok = data.ok && !(data.errors && data.errors.length);
       document.getElementById('verdict').innerHTML =
@@ -202,6 +235,9 @@
       runbox.hidden = !ok;
       if (ok) {
         document.getElementById('runstatus').textContent = '';
+        const runSummary = document.getElementById('runSummary');
+        runSummary.innerHTML = '';
+        runSummary.hidden = true;
         document.getElementById('files').innerHTML = '';
         document.getElementById('log').hidden = true;
       }
@@ -259,11 +295,13 @@
         const data = await res.json();
         if (data.ok) {
           status.textContent = '✓ 生成完成，用时 ' + data.elapsed + ' 秒';
+          renderRunSummary(data.summary);
           document.getElementById('files').innerHTML =
             '<ul class="downloads">' + data.files.map(f =>
               '<li><a href="' + esc(f.url) + '">' + esc(f.name) + '</a>' +
               '<span class="muted">' + f.size_kb + ' KB</span></li>').join('') + '</ul>';
         } else {
+          renderRunSummary(null);
           status.textContent = '✗ ' + (data.errors || ['生成失败']).join('；');
           const log = document.getElementById('log');
           log.hidden = false;
