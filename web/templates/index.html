@@ -60,6 +60,13 @@
       <div id="info"></div>
     </section>
 
+    <section class="card" id="examBox" hidden>
+      <p class="exam-title">要分析哪几场考试？</p>
+      <p class="exam-tip">默认全选。取消勾选的场次不会出现在报告里。</p>
+      <div class="exam-list" id="examList"></div>
+      <p class="exam-warn" id="examWarn" hidden>至少留一场</p>
+    </section>
+
     <section class="card" id="runbox" hidden>
       <h2>生成报告</h2>
       <p class="hint">体检通过就可以跑了：Word 老师版、Word 学生版、家长群长图，三份一起出。</p>
@@ -85,6 +92,10 @@
     const form = document.getElementById('form');
     const resultBox = document.getElementById('result');
     const submitBtn = document.getElementById('submit');
+    const examBox = document.getElementById('examBox');
+    const examList = document.getElementById('examList');
+    const examWarn = document.getElementById('examWarn');
+    let examNames = [];
 
     fileInput.addEventListener('change', () => {
       picked.textContent = fileInput.files.length ? fileInput.files[0].name : '选择文件…';
@@ -116,6 +127,9 @@
       resultBox.hidden = false;
       resultBox.scrollIntoView({behavior: 'smooth', block: 'start'});
 
+      // 换文件重新体检：清空旧勾选，按新表的场次重建（体检没过就不显示）
+      renderExams(ok ? data.exams : null);
+
       lastCheck = ok ? data : null;
       const runbox = document.getElementById('runbox');
       runbox.hidden = !ok;
@@ -126,7 +140,35 @@
       }
     }
 
-    let lastCheck = null;
+    // 根据体检结果重建勾选项：2 场及以上才显示，默认全勾
+    function renderExams(exams) {
+      examNames = (exams || []).map(s => String(s).trim()).filter(Boolean);
+      examList.innerHTML = examNames.map((name, i) =>
+        '<label class="exam-item">' +
+          '<input type="checkbox" value="' + i + '" checked>' +
+          '<span>' + esc(name) + '</span>' +
+        '</label>').join('');
+      examWarn.hidden = true;
+      examBox.hidden = examNames.length < 2;
+    }
+
+    function selectedExams() {
+      return Array.from(examList.querySelectorAll('input:checked'))
+        .map(el => examNames[Number(el.value)])
+        .filter(Boolean);
+    }
+
+    // 至少留一场：取消到最后一个就自动勾回来，并提示
+    examList.addEventListener('change', (ev) => {
+      const el = ev.target;
+      if (!el.matches || !el.matches('input[type="checkbox"]')) return;
+      if (!examList.querySelector('input[type="checkbox"]:checked')) {
+        el.checked = true;
+        examWarn.hidden = false;
+      } else {
+        examWarn.hidden = true;
+      }
+    });
 
     document.getElementById('run').addEventListener('click', async () => {
       if (!lastCheck) return;
@@ -136,10 +178,16 @@
       btn.textContent = '生成中…';
       status.textContent = '正在跑：入库 → 计算 → 三份产物，大约几秒。';
       try {
+        const body = {saved_as: lastCheck.saved_as};
+        // 有场次信息时，把勾选结果一起带上；没勾选过就按全部处理
+        if (examNames.length) {
+          const picked = selectedExams();
+          if (picked.length) body.exams = picked;
+        }
         const res = await fetch('/api/run', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({saved_as: lastCheck.saved_as})
+          body: JSON.stringify(body)
         });
         const data = await res.json();
         if (data.ok) {

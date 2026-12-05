@@ -25,6 +25,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from store import list_exams
 from validate import check_file
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -129,6 +130,8 @@ async def api_check(file: UploadFile = File(...)):
 
     result["saved_as"] = "%s/%s" % (stamp, base)
     result["size_kb"] = round(len(raw) / 1024, 1)
+    # 这张表里有哪些考试（给前端勾选用）。读不出来就是 []，不挡路。
+    result["exams"] = list_exams(saved)
     return JSONResponse(result)
 
 
@@ -153,11 +156,32 @@ async def api_run(request: Request):
             status_code=500,
         )
 
+    # 可选：只分析老师勾选的场次。缺省 / 空数组 / null 都等于「全部分析」（M1 行为）。
+    want_exams = []
+    raw_exams = body.get("exams")
+    if isinstance(raw_exams, (list, tuple)):
+        for e in raw_exams:
+            name = str(e or "").strip()
+            if name and name not in want_exams:
+                want_exams.append(name)
+
+    extra_args = []
+    if want_exams:
+        available = list_exams(path)
+        missing = [n for n in want_exams if n not in available]
+        if missing:
+            return JSONResponse(
+                {"ok": False, "errors": ["这些场次不在文件里：%s" % "、".join(missing)]},
+                status_code=400,
+            )
+        # 中文原样拼一个参数，不做 urlencode、不加引号
+        extra_args.append("--exams=%s" % ",".join(want_exams))
+
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     t0 = time.time()
     try:
         proc = subprocess.run(
-            [sys.executable, CORE_RUN, path],
+            [sys.executable, CORE_RUN, path] + extra_args,
             cwd=PROJECT_ROOT,
             capture_output=True,
             text=True,
