@@ -109,7 +109,8 @@
     const examBox = document.getElementById('examBox');
     const examList = document.getElementById('examList');
     const examWarn = document.getElementById('examWarn');
-    let examNames = [];
+    let uploadNames = [];   // 本次上传里识别到的场次（只来自体检结果）
+    let examNames = [];     // 「要分析哪几场」的列表 = 上传场次 + 勾上的往期，可混合排序
     let examChecked = [];
     // 往期成绩：pastInfo 是 /api/history 的原始条目，pastNames/pastChecked 等长
     let pastInfo = [];
@@ -257,38 +258,54 @@
       }
     }
 
-    // 根据体检结果重建勾选项：本次上传的场次 ≥2 才单独显示（往期另算）
-    // examOrder 决定「分析顺序/报告里的场次顺序」，可以用 ↑↓ 调
+    // 体检结果回来：本次上传的场次换新的，往期勾选一律保留（默认不勾）
+    // 两者合到一起进「要分析哪几场」——往期也能用 ↑↓ 调顺序
     // failed=true 表示这次体检没过，整个区块直接藏起来
     function renderExams(exams, failed) {
-      examNames = (exams || []).map(s => String(s).trim()).filter(Boolean);
-      examChecked = examNames.map(() => true);
-      paintExams();
+      uploadNames = (exams || []).map(s => String(s).trim()).filter(Boolean);
+      examNames = [];
+      examChecked = [];
+      rebuildExamList();
       examWarn.hidden = true;
-      if (failed) { examBox.hidden = true; return; }
-      syncExamBox();
+      if (failed) {
+        examBox.hidden = true;
+      }
     }
 
-    // 「要分析哪几场」这块要不要露出来：
-    // 本次上传的场次 + 勾上的往期，合起来 ≥2 场才有得选；
-    // 只有 1 场时没得选，藏起来省事
-    function syncExamBox() {
-      examBox.hidden = (examNames.length + selectedPast().length) < 2;
+    // 重建「要分析哪几场」：上传场次 + 勾上的往期，按名字去重。
+    // 已有顺序尽量不动（老师调过的先后不能因为勾一下就往期跑到最后），
+    // 新出现的排到末尾并默认勾上；取消勾选的往期从列表里整行移除。
+    // 往期同名于上传场次时只留一个（先到的上传场次，避免同一个名字两条）。
+    function rebuildExamList() {
+      const want = uploadNames.slice();
+      selectedPast().forEach(n => { if (want.indexOf(n) < 0) want.push(n); });
+      const kept = examNames.filter(n => want.indexOf(n) >= 0);
+      const added = want.filter(n => kept.indexOf(n) < 0);
+      const oldChecked = {};
+      examNames.forEach((n, i) => { oldChecked[n] = examChecked[i]; });
+      examNames = kept.concat(added);
+      examChecked = examNames.map(n => (n in oldChecked ? oldChecked[n] : true));
+      paintExams();
+      examBox.hidden = examNames.length < 2;   // 1 场没得选，藏起来
     }
 
     // 只重画列表（保持勾选状态与顺序），排序后调它
+    // 往期场次带一个淡色「往期」小标签，跟本次上传的场次区分开
     function paintExams() {
-      examList.innerHTML = examNames.map((name, i) =>
-        '<div class="exam-item">' +
+      examList.innerHTML = examNames.map((name, i) => {
+        const fromPast = uploadNames.indexOf(name) < 0;
+        return '<div class="exam-item">' +
           '<input type="checkbox" data-i="' + i + '"' + (examChecked[i] ? ' checked' : '') + '>' +
           '<span class="exam-name">' + esc(name) + '</span>' +
+          (fromPast ? '<span class="exam-tag">往期</span>' : '') +
           '<span class="exam-move">' +
             '<button type="button" class="mv" data-mv="' + i + '" data-d="-1"' +
               (i === 0 ? ' disabled' : '') + ' title="往前移">↑</button>' +
             '<button type="button" class="mv" data-mv="' + i + '" data-d="1"' +
               (i === examNames.length - 1 ? ' disabled' : '') + ' title="往后移">↓</button>' +
           '</span>' +
-        '</div>').join('');
+        '</div>';
+      }).join('');
     }
 
     function selectedExams() {
@@ -359,7 +376,7 @@
       pastNames = kept.map(e => String(e.name).trim());
       pastChecked = pastNames.map(n => (n in old ? old[n] : false));
       paintPast();
-      syncExamBox();
+      rebuildExamList();
     }
 
     async function loadPast() {
@@ -381,7 +398,7 @@
       if (!el.matches || !el.matches('input[type="checkbox"]')) return;
       const i = Number(el.dataset.i);
       if (!Number.isNaN(i) && i >= 0 && i < pastChecked.length) pastChecked[i] = el.checked;
-      syncExamBox();   // 勾上往期后，场次总数够了就该让「要分析哪几场」露出来
+      rebuildExamList();   // 勾上往期后，场次总数够了就该让「要分析哪几场」露出来
     });
 
     pastList.addEventListener('click', async (ev) => {
@@ -407,7 +424,7 @@
           historyErr.hidden = true;
           historyErr.textContent = '';
           paintPast();   // 移掉这一行，剩下的行重新编号
-          syncExamBox();
+          rebuildExamList();
         } else {
           const errs = (data && data.errors) || ['删除失败'];
           historyErr.textContent = errs.join('；');
