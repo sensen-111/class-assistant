@@ -51,11 +51,11 @@ def save_fulls(fulls, stamp):
     if not fulls:
         return saved
     try:
-        os.makedirs(store.META_DIR, exist_ok=True)
+        os.makedirs(store._meta_dir(), exist_ok=True)
     except OSError:
         return saved
     for i, (name, f) in enumerate(fulls.items()):
-        fn = os.path.join(store.META_DIR, "ingest-%s-%02d.json" % (stamp, i))
+        fn = os.path.join(store._meta_dir(), "ingest-%s-%02d.json" % (stamp, i))
         try:
             with open(fn, "w", encoding="utf-8") as fh:
                 json.dump({"考试": [name], "各科满分": f}, fh,

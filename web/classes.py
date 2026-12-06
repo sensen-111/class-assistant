@@ -158,8 +158,8 @@ def migrate_legacy():
         except Exception:
             prof = {}
 
-    grade = prof.get("grade") or "高二"
-    klass = prof.get("klass") or "3 班"
+    grade = prof.get("grade") or ""
+    klass = prof.get("klass") or ""
     if not isinstance(prof, dict):
         prof = {}
     cid = add(grade, klass, prof.get("school", ""), prof.get("teacher", ""))
