@@ -735,3 +735,49 @@ button.mini.danger:hover:not(:disabled) {
 .set-label { display: block; margin: 0 0 6px; }
 .set-input { display: block; width: 100%; max-width: 460px; }
 .set-actions { display: flex; align-items: center; gap: 10px; margin: 16px 0 4px; }
+
+/* ---------- 试题：导入页 & 题库列表 ---------- */
+.q-meta { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; margin: 12px 0; }
+.q-meta label { display: block; font-size: 12.5px; color: var(--muted, #7b8798); }
+.q-meta label b { display: block; margin-bottom: 5px; color: #3c4a63; font-weight: 600; }
+.q-meta input {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; font: inherit; font-size: 13.5px;
+  color: var(--ink, #1c2430); background: #fff;
+  border: 1px solid var(--line, #e3e9f2); border-radius: 9px;
+}
+.q-meta input:focus { outline: none; border-color: #a9c1e0; box-shadow: 0 0 0 3px rgba(169, 193, 224, .18); }
+.q-bulk { display: flex; align-items: center; gap: 10px; margin: 14px 0; font-size: 13px; color: #5a6779; }
+.q-bulk select, .q-filter select, .q-lv {
+  padding: 6px 9px; font: inherit; font-size: 13px; color: var(--ink, #1c2430);
+  background: #fff; border: 1px solid var(--line, #e3e9f2); border-radius: 8px;
+}
+#qtable { table-layout: fixed; }
+#qtable th:nth-child(1) { width: 46px; }
+#qtable th:nth-child(2) { width: 96px; }
+#qtable th:nth-child(3) { width: 74px; }
+#qtable th:nth-child(5) { width: 120px; }
+#qlist { table-layout: fixed; }
+#qlist .c-idx { width: 46px; }
+#qlist .c-tag { width: 84px; }
+#qlist .c-num { width: 68px; }
+#qlist .c-act { width: 76px; }
+.q-stats { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 4px 0 12px; font-size: 12.5px; color: #5a6779; }
+.q-stats b { margin-right: 6px; color: #3c4a63; font-weight: 600; }
+.q-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 14px; }
+.mini-link { font-size: 12.5px; color: #4a6cf7; }
+.q-kl { display: inline-block; margin-left: 8px; padding: 1px 7px; font-size: 11.5px; color: #6b5bd2; background: #f0edfd; border-radius: 999px; }
+.lv { display: inline-block; padding: 1px 8px; font-size: 11.5px; border-radius: 999px; }
+.lv-基础 { color: #1f7a4d; background: #e8f6ee; }
+.lv-中档 { color: #9a6b16; background: #fdf4e3; }
+.lv-难 { color: #b4494a; background: #fdeceb; }
+.lv-未分级 { color: #8a97ad; background: #f1f5fa; }
+@media (max-width: 900px) {
+  .q-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 导入试题的表单按块排（页面上的 form 默认是 flex，会把字段和按钮挤成一行） */
+#qform { display: block; }
+#qform .q-meta { display: grid; }
+#qsubmit { margin-top: 6px; }
+
+#qform .file { display: block; width: 100%; box-sizing: border-box; }

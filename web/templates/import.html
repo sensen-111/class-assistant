@@ -12,12 +12,49 @@
 
 {% if tab == 'quiz' %}
 <section class="card">
-  <div class="empty-state">
-    <p class="badge">待开发</p>
-    <p class="es-title">试题这块最后做</p>
-    <p class="es-text">打算这么来：先导入课本目录，再挑几道典型题录进来，分成基础 / 中档 / 难。<br>
-      平时改卷子、改作业遇到好题顺手加一条，库就慢慢厚了。</p>
+  <h2>导入试题</h2>
+  <p class="hint">
+    一份 <b>.json</b> 题纲 = 一次加练，导进来就拆成一道道题。旧格式也能导，
+    缺的科目 / 年级这里补上就行。
+  </p>
+  <form id="qform">
+    <label class="file">
+      <input type="file" id="qfile" accept=".json" required>
+      <span id="qpicked">选择题纲文件…</span>
+    </label>
+    <div class="q-meta">
+      <label><b>科目</b><input id="qSubject" placeholder="如 化学"></label>
+      <label><b>年级</b><input id="qGrade" placeholder="如 九年级"></label>
+      <label><b>学期</b><input id="qTerm" placeholder="可不填"></label>
+      <label><b>章节</b><input id="qChapter" placeholder="可不填"></label>
+    </div>
+    <button type="submit" id="qsubmit">读一下</button>
+    <p class="small" id="qstatus"></p>
+  </form>
+</section>
+
+<section class="card" id="qbox" hidden>
+  <h2>核对一下<span class="h2-note" id="qtitle"></span></h2>
+  <p class="hint">
+    难度由你来定 —— 基础 / 中档 / 难。标着「未分级」的挑一下，不然以后组卷筛不出来。
+  </p>
+  <div class="tbl-wrap">
+    <table class="mini-table" id="qtable">
+      <thead>
+        <tr><th>#</th><th>题型</th><th>分值</th><th>题干</th><th>难度</th></tr>
+      </thead>
+      <tbody id="qrows"></tbody>
+    </table>
   </div>
+  <div class="q-bulk">
+    <span>全部设成</span>
+    <select id="qall">
+      <option value="">选一个…</option>
+      {% for l in levels %}<option value="{{ l }}">{{ l }}</option>{% endfor %}
+    </select>
+  </div>
+  <button type="button" id="qsave">确认入库</button>
+  <p class="small" id="qsaveStatus"></p>
 </section>
 {% else %}
 
@@ -92,5 +129,9 @@
 {% endif %}
 {% endblock %}
 {% block script %}
+{% if tab == 'quiz' %}
+<script src="/static/js/quiz.js?v={{ ver }}"></script>
+{% else %}
 <script src="/static/js/import.js?v={{ ver }}"></script>
+{% endif %}
 {% endblock %}

@@ -12,12 +12,64 @@
 
 {% if tab == 'quiz' %}
 <section class="card">
-  <div class="empty-state">
-    <p class="badge">待开发</p>
-    <p class="es-title">试题库最后做</p>
-    <p class="es-text">录进来的题会按课本目录归档，标上基础 / 中档 / 难，再打上知识点标签。<br>
-      到时候能按知识点挑题、按难度拼卷。</p>
+  <h2>试题库<span class="h2-note">
+    {% if qstats.total %}{{ qstats.total }} 道 · {{ qstats.papers }} 份题纲{% endif %}
+  </span></h2>
+
+  {% if qstats.total %}
+  <div class="q-stats">
+    <span><b>科目</b>{% for k, v in qstats.by_subject.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+    <span><b>难度</b>{% for k, v in qstats.by_level.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
+    <span><b>题型</b>{% for k, v in qstats.by_type.items() %}{{ k }} {{ v }}{% if not loop.last %} · {% endif %}{% endfor %}</span>
   </div>
+
+  <form class="q-filter" method="get" action="/data">
+    <input type="hidden" name="t" value="quiz">
+    <select name="subj">
+      <option value="">全部科目</option>
+      {% for k in qstats.by_subject %}<option value="{{ k }}"{% if k == subj %} selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select>
+    <select name="level">
+      <option value="">全部难度</option>
+      {% for k in qstats.by_level %}<option value="{{ k }}"{% if k == level %} selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select>
+    <select name="qtype">
+      <option value="">全部题型</option>
+      {% for k in qstats.by_type %}<option value="{{ k }}"{% if k == qtype %} selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select>
+    <button type="submit" class="mini">筛选</button>
+    {% if subj or level or qtype %}<a class="mini-link" href="/data?t=quiz">清掉</a>{% endif %}
+  </form>
+
+  <div class="tbl-wrap">
+    <table class="mini-table" id="qlist">
+      <thead>
+        <tr><th class="c-idx">#</th><th>题干</th><th class="c-tag">科目</th><th class="c-tag">难度</th><th class="c-tag">题型</th><th class="c-num">分值</th><th class="c-act">操作</th></tr>
+      </thead>
+      <tbody>
+        {% for r in qrows %}
+        <tr data-id="{{ r.id }}">
+          <td class="c-idx">{{ loop.index }}</td>
+          <td>{{ r.summary }}{% if r.kl %}<span class="q-kl">{{ r.kl }}</span>{% endif %}</td>
+          <td class="c-tag">{{ r.subject or '—' }}</td>
+          <td class="c-tag"><span class="lv lv-{{ r.level }}">{{ r.level }}</span></td>
+          <td class="c-tag">{{ r.qtype or '—' }}</td>
+          <td class="c-num">{{ '%g' | format(r.score) }}</td>
+          <td class="c-act"><button type="button" class="mini q-del" data-id="{{ r.id }}">删除</button></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if not qrows and (subj or level or qtype) %}
+  <p class="small">这个条件下没有题。<a href="/data?t=quiz">清掉筛选</a></p>
+  {% endif %}
+  {% else %}
+  <div class="empty-state">
+    <p class="es-title">题库还是空的</p>
+    <p class="es-text">去「<a href="/import?t=quiz">导入数据 → 试题</a>」传一份题纲 JSON，就进来了。</p>
+  </div>
+  {% endif %}
 </section>
 {% else %}
 <section class="card">
@@ -42,5 +94,9 @@
 {% endif %}
 {% endblock %}
 {% block script %}
+{% if tab == 'quiz' %}
+<script src="/static/js/quiz.js?v={{ ver }}"></script>
+{% else %}
 <script src="/static/js/data.js?v={{ ver }}"></script>
+{% endif %}
 {% endblock %}

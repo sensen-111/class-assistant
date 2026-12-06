@@ -94,6 +94,7 @@ web/
   app.py               FastAPI 入口（页面路由 + /api/*）
   ingest.py            导入：只入库、存各科满分
   store.py             成绩库：列表、导出、删除、改名、同名比对
+  bank.py              题库：题纲 JSON 解析、入库、筛选、统计
   validate.py          体检逻辑（纯 stdlib + openpyxl，可单独跑）
   timetable.json       示例课表（数据/timetable.json 优先）
   templates/
@@ -115,6 +116,7 @@ web/
     js/data.js         已有数据页交互（勾选 / 排序 / 删除 / 生成）
     js/overview.js     仪表盘图表 + 排名榜 + 课表
     js/students.js     学生画像
+    js/quiz.js         试题：解析预览 + 难度选择 + 删除
     js/print.js        打印页图表 + 总表
     echarts.min.js     ECharts 5.5.1 本地副本（不引 CDN）
     成绩表模板.xlsx     标准表头示例

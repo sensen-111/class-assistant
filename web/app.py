@@ -34,6 +34,7 @@ from store import (_db, check_same_name, delete_exam, delete_past_cache,
                    export_past, history_exams, list_exams_many,
                    rename_exam_in_file)
 from validate import check_file
+import bank
 import classes
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -536,19 +537,46 @@ def page_import(request: Request, t: str = "exam"):
         "nav": "import",
         "tab": "quiz" if t == "quiz" else "exam",
         "uploads": _recent_uploads(),
+        "levels": bank.LEVELS,
+        "qtypes": bank.QTYPES,
     })
 
 
+def _bank_path():
+    return os.path.join(DATA_DIR, "questionbank.json")
+
+
 @app.get("/data")
-def page_data(request: Request, t: str = "exam"):
+def page_data(request: Request, t: str = "exam", subj: str = "", level: str = "", qtype: str = ""):
     try:
         exams = history_exams()
     except Exception:
         exams = []
+    qb = bank.load_bank(_bank_path())
+    shown = bank.pick(qb, subject=subj, level=level, qtype=qtype)
+    st = bank.stats(qb)
+    rows = [{
+        "id": q.get("id"),
+        "summary": bank.summary(q),
+        "subject": q.get("subject") or "",
+        "level": q.get("level") or bank.UNRATED,
+        "qtype": q.get("qtype") or "",
+        "score": q.get("score") or 0,
+        "paper": q.get("paper") or "",
+        "created": q.get("created") or "",
+        "kl": "、".join(q.get("knowledge") or []),
+    } for q in shown]
     return _render(request, "data.html", {
         "nav": "data",
         "tab": "quiz" if t == "quiz" else "exam",
         "exams": exams,
+        "qstats": st,
+        "qrows": rows,
+        "subj": subj,
+        "level": level,
+        "qtype": qtype,
+        "levels": bank.LEVELS,
+        "qtypes": bank.QTYPES,
     })
 
 
@@ -1521,6 +1549,95 @@ def download(run_id: str, filename: str):
     if not target.startswith(run_dir + os.sep) or not os.path.isfile(target):
         return JSONResponse({"ok": False, "errors": ["文件不存在"]}, status_code=404)
     return FileResponse(target, filename=os.path.basename(filename))
+
+
+@app.post("/api/questions/preview")
+async def api_questions_preview(file: UploadFile = File(...)):
+    """只解析、不入库：把题纲读成几道题，让老师逐题选难度。"""
+    if not file.filename:
+        return JSONResponse({"ok": False, "error": "没收到文件"}, status_code=400)
+    name = os.path.basename(file.filename)
+    if not name.lower().endswith(".json"):
+        return JSONResponse({"ok": False, "error": "题纲是 .json 文件，别的格式还读不了。"},
+                            status_code=400)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dst_dir = os.path.join(UPLOAD_DIR, "q-" + stamp)
+    os.makedirs(dst_dir, exist_ok=True)
+    dst = os.path.join(dst_dir, name)
+    try:
+        with open(dst, "wb") as f:
+            f.write(await file.read())
+        paper = bank.load_paper(dst)
+    except SystemExit as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "读这份题纲时出错：%s" % e}, status_code=500)
+    rows = [{
+        "i": i,
+        "no": str(q.get("no") or i + 1),
+        "qtype": q["qtype"],
+        "score": q["score"],
+        "level": q["level"],
+        "summary": bank.summary(q, 52),
+        "options": len(q["options"]),
+        "subs": len(q["subs"]),
+    } for i, q in enumerate(paper["questions"])]
+    return JSONResponse({
+        "ok": True,
+        "saved_as": os.path.join(os.path.basename(dst_dir), name).replace("\\", "/"),
+        "paper": {
+            "title": paper["title"],
+            "subtitle": paper["subtitle"],
+            "subject": paper["subject"],
+            "grade": paper["grade"],
+            "count": len(rows),
+            "pitfalls": len(paper["pitfalls"]),
+        },
+        "questions": rows,
+    })
+
+
+@app.post("/api/questions/save")
+async def api_questions_save(request: Request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是 JSON"}, status_code=400)
+    path, err = _resolve_upload(str(body.get("saved_as") or ""))
+    if err:
+        return JSONResponse({"ok": False, "error": err}, status_code=400)
+    try:
+        r = bank.import_paper(
+            path, _bank_path(),
+            levels=body.get("levels") or [],
+            override={
+                "subject": body.get("subject") or "",
+                "grade": body.get("grade") or "",
+                "term": body.get("term") or "",
+                "chapter": body.get("chapter") or "",
+            },
+        )
+    except SystemExit as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "入库时出错：%s" % e}, status_code=500)
+    return JSONResponse({"ok": True, **r})
+
+
+@app.post("/api/questions/delete")
+async def api_questions_delete(request: Request):
+    try:
+        body = await request.json()
+        qid = str(body.get("id") or "").strip()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是 JSON"}, status_code=400)
+    if not qid:
+        return JSONResponse({"ok": False, "error": "没给题目编号"}, status_code=400)
+    if not bank.delete_question(_bank_path(), qid):
+        return JSONResponse({"ok": False, "error": "题库里没有这一道（可能已经删了）"}, status_code=404)
+    return JSONResponse({"ok": True})
 
 
 def _open_browser():
