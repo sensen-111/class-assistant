@@ -338,6 +338,59 @@
 /* 空的提示条不要占一条灰带 */
 p.hint:empty { display: none; }
 
+/* ---------- 打印（任何页面通用：去掉侧栏、去掉按钮） ---------- */
+@media print {
+  @page { size: A4 portrait; margin: 12mm 10mm; }
+  body { background: #fff !important; }
+  .side, .no-print, .page-tabs, .stu-search, .stu-side { display: none !important; }
+  .app { display: block !important; }
+  .main { padding: 0 !important; max-width: none !important; }
+  .card { box-shadow: none !important; border: 1px solid #e2e8f0; break-inside: avoid; }
+  .page-head h1 { font-size: 20px; }
+  .page-head { margin-bottom: 12px; }
+  .stu-wrap { display: block !important; }
+  /* 打印时两张图保持左右并排：ECharts 的 canvas 是按 init 时宽度画的，
+     改成上下铺满会让图缩在左半边；并排既对齐又省纸 */
+  .stu-charts { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 10px; }
+  .stu-chart { margin-bottom: 0; break-inside: avoid; }
+  .stu-canvas { height: 220px !important; }
+  .stu-print-only {
+    display: block !important;
+    font-size: 15px;
+    font-weight: 600;
+    color: #1f3864;
+    margin-bottom: 8px;
+  }
+}
+.stu-print-only { display: none; }
+.stu-print-btn { margin-top: 10px; }
+
+/* ---------- 报告库 ---------- */
+.run-card { padding: 16px 18px; margin-bottom: 12px; }
+.run-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.run-at { font-size: 13.5px; font-weight: 600; color: #1f3864; font-variant-numeric: tabular-nums; }
+.run-exams { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+.run-chip {
+  font-size: 11.5px; color: #4a5b72; background: #f1f5f9;
+  border-radius: 20px; padding: 2px 9px; white-space: nowrap;
+}
+.run-acts { margin-left: auto; }
+.btn-line {
+  display: inline-block; font-size: 12.5px; color: #1f3864; text-decoration: none;
+  border: 1px solid #c9d6e6; background: #fff; border-radius: 7px;
+  padding: 5px 13px; transition: border-color .12s, background .12s;
+}
+.btn-line:hover { border-color: #8aa8c8; background: #f3f8fd; }
+.run-files { list-style: none; margin: 0; padding: 0; }
+.run-files li {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 0; border-top: 1px dashed #e8eef6;
+}
+.run-files li:first-child { border-top: none; }
+.run-files a { font-size: 13px; color: #2f6fd0; text-decoration: none; }
+.run-files a:hover { text-decoration: underline; }
+.run-size { margin-left: auto; font-size: 11.5px; color: #9aa7b8; }
+
 /* ---------- 学生画像 ---------- */
 .stu-wrap {
   display: grid;

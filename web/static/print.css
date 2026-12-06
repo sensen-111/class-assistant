@@ -1,0 +1,57 @@
+/* 打印预览页：白底、无侧栏、A4 友好 */
+.print-body {
+  background: #f4f6fa;
+  margin: 0;
+  padding: 22px 0 60px;
+  color: #1f2b3a;
+}
+
+.print-tools {
+  max-width: 860px;
+  margin: 0 auto 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pt-hint { font-size: 12.5px; color: #7c8a9e; flex: 1; }
+
+.print-sheet {
+  max-width: 860px;
+  margin: 0 auto;
+  background: #fff;
+  border-radius: 14px;
+  padding: 34px 40px 42px;
+  box-shadow: 0 2px 16px rgba(24, 48, 82, .08);
+}
+
+.print-head { border-bottom: 2px solid #1f3864; padding-bottom: 12px; margin-bottom: 18px; }
+.print-head h1 { font-size: 22px; margin: 0 0 6px; color: #1f3864; letter-spacing: .5px; }
+.print-sub { margin: 0 0 4px; font-size: 13.5px; color: #33475f; }
+.print-meta { margin: 0; font-size: 12px; color: #8a97ab; }
+
+.print-cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.pc { background: #f5f8fd; border-radius: 10px; padding: 12px 14px; }
+.pc-k { display: block; font-size: 11.5px; color: #8a97ab; margin-bottom: 4px; }
+.pc-v { font-size: 19px; color: #1f3864; }
+
+.print-card { margin-bottom: 20px; break-inside: avoid; }
+.print-card h2 { font-size: 14.5px; margin: 0 0 10px; color: #1f3864; padding-left: 9px; border-left: 3px solid #1f3864; line-height: 1.2; }
+.print-canvas { width: 100%; height: 250px; }
+
+.print-table { font-size: 12px; }
+.print-table th, .print-table td { padding: 5px 8px; }
+.print-table .num.up { color: #1f9d55; }
+.print-table .num.down { color: #d9534f; }
+
+.print-foot { margin-top: 18px; font-size: 11px; color: #a3aebf; text-align: center; }
+
+@media print {
+  @page { size: A4 portrait; margin: 12mm 10mm; }
+  .print-body { background: #fff; padding: 0; }
+  .no-print { display: none !important; }
+  .print-sheet { box-shadow: none; border-radius: 0; padding: 0; max-width: none; }
+  .print-card, .print-cards { break-inside: avoid; }
+  .print-table { break-inside: auto; }
+  .print-table tr { break-inside: avoid; }
+  .print-table thead { display: table-header-group; }
+}

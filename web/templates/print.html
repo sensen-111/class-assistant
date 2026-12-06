@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>报告预览 · {{ klass }}</title>
+  <link rel="stylesheet" href="/static/style.css?v={{ ver }}">
+  <link rel="stylesheet" href="/static/layout.css?v={{ ver }}">
+  <link rel="stylesheet" href="/static/print.css?v={{ ver }}">
+</head>
+<body class="print-body">
+
+<div class="print-tools no-print">
+  <span class="pt-hint">这是打印预览，确认没问题就点右边，存成 PDF 或直接打。</span>
+  <button class="btn-main" id="btnPrint">打印 / 存 PDF</button>
+  <a class="btn-line" href="/reports">回报告库</a>
+</div>
+
+{% if not A %}
+<div class="print-sheet">
+  <div class="card">
+    <h2>这次运行没有图表快照</h2>
+    <p class="hint">可能是更早的版本生成的。文件还在，回报告库直接下载 Word 就行。</p>
+  </div>
+</div>
+{% else %}
+<div class="print-sheet">
+  <header class="print-head">
+    <h1>{{ klass }}</h1>
+    <p class="print-sub">{{ exams_line }}</p>
+    <p class="print-meta">{{ people }} 名学生 · {{ n_exams }} 场考试 · 生成于 {{ at }}</p>
+  </header>
+
+  <div class="print-cards">
+    <div class="pc"><span class="pc-k">班级平均</span><b class="pc-v" id="pcAvg">—</b></div>
+    <div class="pc"><span class="pc-k">最高分</span><b class="pc-v" id="pcMax">—</b></div>
+    <div class="pc"><span class="pc-k">及格率</span><b class="pc-v" id="pcPass">—</b></div>
+    <div class="pc"><span class="pc-k">学生数</span><b class="pc-v" id="pcPeople">—</b></div>
+  </div>
+
+  <section class="print-card">
+    <h2>总分走势</h2>
+    <div id="pTrend" class="print-canvas"></div>
+  </section>
+
+  <section class="print-card">
+    <h2>各科平均<span class="ov-sub" id="pSubjSub"></span></h2>
+    <div id="pSubj" class="print-canvas"></div>
+  </section>
+
+  <section class="print-card">
+    <h2>成绩总表</h2>
+    <table class="ov-table print-table" id="pTable">
+      <thead></thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <footer class="print-foot">班级小助手 · 本页数据来自本机成绩库，未上传任何服务器</footer>
+</div>
+<script type="application/json" id="pData">{{ data_json | safe }}</script>
+{% endif %}
+
+<script src="/static/js/echarts.min.js?v={{ ver }}"></script>
+<script src="/static/js/print.js?v={{ ver }}"></script>
+</body>
+</html>

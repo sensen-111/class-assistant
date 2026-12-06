@@ -11,6 +11,7 @@
   var stats = A.exam_stats || {};
   var trend = A.trend || [];
   var lastExam = exams.length ? exams[exams.length - 1] : '';
+  var klass = ((A.meta && A.meta.班级) || '').trim();
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) {
@@ -77,6 +78,9 @@
     var better = Array.isArray(s.提分科目) ? s.提分科目.slice(0, 3) : [];
 
     mainEl.innerHTML =
+      '<div class="stu-print-only">' +
+        (klass ? esc(klass) + ' · ' : '') + esc(s.姓名) + ' · ' + esc(lastExam) +
+      '</div>' +
       '<div class="stu-head">' +
         '<div class="stu-h-name">' + esc(s.姓名) + '</div>' +
         '<div class="stu-h-meta">学号 ' + esc(s.学号) +
@@ -85,6 +89,7 @@
         '</div>' +
         '<div class="stu-h-mv ' + mvCls + '">' + mvText + '</div>' +
         (better.length ? '<div class="stu-h-tip">提分科目：' + better.map(esc).join('、') + '</div>' : '') +
+        '<button class="btn-line stu-print-btn no-print" id="stuPrint">打印这个学生</button>' +
       '</div>' +
       '<div class="stu-charts">' +
         '<div class="card stu-chart"><h2>总分走势' +
@@ -97,12 +102,34 @@
 
     drawTrend(s);
     drawSubj(s);
+
+    var pb = mainEl.querySelector('#stuPrint');
+    if (pb) {
+      pb.addEventListener('click', function () {
+        // 打印时两张图会从并排变成上下铺满整宽，先让 ECharts 按新宽度重算再调打印
+        fitChartsToPrint();
+        window.requestAnimationFrame(function () { window.print(); });
+      });
+    }
   }
+
+  // 打印时图高度会变（CSS 里改成 220px），ECharts 的 canvas 不会自己跟，得重算一次
+  function fitChartsToPrint() {
+    ['cTrend', 'cSubj'].forEach(function (id) {
+      var box = mainEl.querySelector('#' + id);
+      if (!box) return;
+      var inst = echarts.getInstanceByDom(box);
+      if (inst) inst.resize();
+    });
+  }
+  window.addEventListener('beforeprint', fitChartsToPrint);
 
   function drawTrend(s) {
     var dom = document.getElementById('cTrend');
     if (!dom) return;
-    var ch = echarts.init(dom);
+    // SVG 渲染：打印时能跟着容器矢量缩放，canvas 位图会缩在左半边
+    var ch = echarts.init(dom, null, { renderer: 'svg' });
+    window.addEventListener('resize', function () { ch.resize(); });
     var mine = exams.map(function (e) {
       var v = (s.各场总分 || {})[e];
       return (v === null || v === undefined) ? null : Number(v);
@@ -152,7 +179,9 @@
   function drawSubj(s) {
     var dom = document.getElementById('cSubj');
     if (!dom) return;
-    var ch = echarts.init(dom);
+    // SVG 渲染：打印时能跟着容器矢量缩放，canvas 位图会缩在左半边
+    var ch = echarts.init(dom, null, { renderer: 'svg' });
+    window.addEventListener('resize', function () { ch.resize(); });
     var mine = [], cls = [];
     subjects.forEach(function (k) {
       var full = Number(fulls[k] || 0);

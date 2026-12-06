@@ -539,10 +539,93 @@ def page_students(request: Request):
     })
 
 
+def _list_runs(limit=120):
+    """扫 data/outputs 下的每次运行，新的在前。报告库靠这个出列表。"""
+    if not os.path.isdir(OUTPUT_DIR):
+        return []
+    out = []
+    for run_id in sorted(os.listdir(OUTPUT_DIR), reverse=True):
+        d = os.path.join(OUTPUT_DIR, run_id)
+        if not os.path.isdir(d):
+            continue
+        files = []
+        for fn in sorted(os.listdir(d)):
+            p = os.path.join(d, fn)
+            if not os.path.isfile(p) or fn.startswith(("_", ".")):
+                continue
+            if not fn.lower().endswith((".docx", ".png")):
+                continue
+            files.append({
+                "name": fn,
+                "size_kb": round(os.path.getsize(p) / 1024, 1),
+                "url": "/download/%s/%s" % (run_id, quote(fn)),
+            })
+        if not files:
+            continue
+        exams = []
+        try:
+            mp = os.path.join(META_DIR, "%s.json" % run_id)
+            if os.path.isfile(mp):
+                with open(mp, encoding="utf-8") as f:
+                    exams = list((json.load(f) or {}).get("考试") or [])
+        except (OSError, ValueError):
+            exams = []
+        try:
+            at = datetime.strptime(run_id, "%Y%m%d-%H%M%S").strftime("%Y-%m-%d %H:%M")
+        except ValueError:
+            at = run_id
+        out.append({
+            "run_id": run_id,
+            "at": at,
+            "exams": exams,
+            "files": files,
+            "total_kb": round(sum(f["size_kb"] for f in files), 1),
+            "has_chart": os.path.isfile(os.path.join(d, "analysis.json")),
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
 @app.get("/reports")
 def page_reports(request: Request, tab: str = "report"):
     return _render(request, "reports.html", {
         "nav": "print" if tab == "print" else "report",
+        "runs": _list_runs(),
+    })
+
+
+@app.get("/print/{run_id}")
+def page_print(request: Request, run_id: str):
+    """报告库里的「打印预览」：把这次运行的分析快照渲染成一张可打印的页。"""
+    rid = os.path.basename(run_id)
+    A = None
+    an = os.path.join(OUTPUT_DIR, rid, "analysis.json")
+    if os.path.isfile(an):
+        try:
+            with open(an, encoding="utf-8") as f:
+                A = json.load(f)
+        except (OSError, ValueError):
+            A = None
+    prof = _load_profile() or {}
+    meta = (A or {}).get("meta") or {}
+    exams = list(meta.get("考试") or [])
+    klass = (meta.get("班级") or "").strip()
+    if not klass:
+        klass = " ".join(x for x in (prof.get("grade", ""), prof.get("klass", "")) if x).strip()
+    try:
+        at = datetime.strptime(rid, "%Y%m%d-%H%M%S").strftime("%Y-%m-%d %H:%M")
+    except ValueError:
+        at = rid
+    return templates.TemplateResponse(request, "print.html", {
+        "ver": _START,
+        "A": bool(A),
+        "data_json": json.dumps(A, ensure_ascii=False) if A else "",
+        "klass": klass or "班级",
+        "at": at,
+        "exams_line": " → ".join(exams),
+        "n_exams": len(exams),
+        "people": meta.get("人数") or 0,
     })
 
 
@@ -911,6 +994,14 @@ def _run_core(run_src, want_exams):
 
     # 存档这次的 meta（考试 + 各科满分），往后导出往期时靠它还原满分制
     _archive_meta(run_id)
+
+    # 留一份分析快照：报告库里的「打印/预览」直接读它，不用重跑
+    try:
+        src_an = os.path.join(out_src, "analysis.json")
+        if os.path.isfile(src_an):
+            shutil.copy2(src_an, os.path.join(run_dir, "analysis.json"))
+    except OSError:
+        pass
 
     # 概览页要用最近一次的完整分析：图表和成绩表都直接吃它，不重新算
     try:

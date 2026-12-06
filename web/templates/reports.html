@@ -3,11 +3,40 @@
 {% block main %}
 <div class="page-head">
   <h1>成绩报告单</h1>
+  <p class="page-sub">生成过的都留在这儿，能重新下载，也能直接打印成 PDF。</p>
 </div>
 
-<div class="card todo-card" id="print">
-  <span class="todo-badge">待开发</span>
-  <h2>还没做</h2>
-  <p>生成过的报告会留在这里，可以重新下载或直接打印。</p>
+{% if not runs %}
+<div class="card empty-state">
+  <div class="es-title">还没生成过报告</div>
+  <p class="es-text">去「已有数据」勾几场考试点生成，出来的三份文件会留在这里。</p>
+  <a class="btn-main" href="/data">去已有数据</a>
 </div>
+{% else %}
+  {% for r in runs %}
+  <div class="card run-card">
+    <div class="run-head">
+      <span class="run-at">{{ r.at }}</span>
+      {% if r.exams %}
+      <span class="run-exams">
+        {% for e in r.exams %}<span class="run-chip">{{ e }}</span>{% endfor %}
+      </span>
+      {% endif %}
+      <span class="run-acts">
+        {% if r.has_chart %}
+        <a class="btn-line" href="/print/{{ r.run_id }}" target="_blank" rel="noopener">打印预览</a>
+        {% endif %}
+      </span>
+    </div>
+    <ul class="run-files">
+      {% for f in r.files %}
+      <li>
+        <a href="{{ f.url }}">{{ f.name }}</a>
+        <span class="run-size">{{ f.size_kb }} KB</span>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endfor %}
+{% endif %}
 {% endblock %}
