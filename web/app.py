@@ -1656,6 +1656,23 @@ async def api_questions_new(request: Request):
     return JSONResponse({"ok": True, **r})
 
 
+@app.post("/api/questions/update")
+async def api_questions_update(request: Request):
+    """改一道题的一个字段（章节、难度、题型…），题库列表里点一下就能改。"""
+    body = await request.json()
+    body = body if isinstance(body, dict) else {}
+    qid = str(body.get("id") or "").strip()
+    field = str(body.get("field") or "").strip()
+    if not qid or not field:
+        return JSONResponse({"ok": False, "error": "缺少 id 或字段名"}, status_code=400)
+    try:
+        q = bank.set_field(_bank_path(), qid, field, body.get("value", ""))
+    except SystemExit as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "保存失败：%s" % e}, status_code=500)
+    return {"ok": True, "id": qid, "field": field, "value": q.get(field)}
+
 @app.post("/api/questions/delete")
 async def api_questions_delete(request: Request):
     try:

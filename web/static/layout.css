@@ -835,3 +835,16 @@ button.mini.danger:hover:not(:disabled) {
 @media (max-width: 900px) {
   .kn-meta, .kn-add-form { grid-template-columns: 1fr; }
 }
+
+/* 题库列表：章节列 + 点一下改 */
+#qlist { table-layout: fixed; }
+#qlist th.c-idx, #qlist td.c-idx { width: 40px; }
+#qlist th.c-ch, #qlist td.c-ch { width: 156px; }
+#qlist th.c-tag, #qlist td.c-tag { width: 74px; }
+#qlist th.c-num, #qlist td.c-num { width: 56px; }
+#qlist th.c-act, #qlist td.c-act { width: 66px; }
+#qlist td { word-break: break-word; }
+.q-edit-ch { cursor: pointer; display: inline-block; max-width: 100%; padding: 1px 2px; border-bottom: 1px dashed #c9d4e4; color: #33465f; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.q-edit-ch:hover { border-bottom-color: #6f8db3; color: #1b3a5c; }
+.q-edit-ch.empty { color: #a9b4c6; }
+.q-ch-in { width: 100%; box-sizing: border-box; font-size: 12px; padding: 2px 4px; border: 1px solid #8aa8c8; border-radius: 4px; }

@@ -194,3 +194,55 @@
     });
   });
 })();
+
+
+// 点一下改章节：变成输入框（带 datalist 建议），回车存、Esc 取消
+function bindChapterEdit() {
+  document.querySelectorAll('.q-edit-ch').forEach(el => {
+    el.addEventListener('click', () => {
+      if (el.dataset.editing) return;
+      el.dataset.editing = '1';
+      const old = el.textContent.trim() === '未填' ? '' : el.textContent.trim();
+      const inp = document.createElement('input');
+      inp.className = 'q-ch-in';
+      inp.setAttribute('list', 'chList');
+      inp.setAttribute('placeholder', '选一章或直接打字');
+      inp.value = old;
+      el.textContent = '';
+      el.appendChild(inp);
+      inp.focus();
+      inp.select();
+
+      const done = async (save) => {
+        if (!el.dataset.editing) return;
+        delete el.dataset.editing;
+        const v = (inp.value || '').trim();
+        el.textContent = (save ? v : old) || '未填';
+        el.classList.toggle('empty', !(save ? v : old));
+        if (!save || v === old) return;
+        try {
+          const r = await fetch('/api/questions/update', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ id: el.dataset.id, field: 'chapter', value: v })
+          });
+          const j = await r.json();
+          if (!j.ok) throw new Error(j.error || '没保存上');
+        } catch (e) {
+          el.textContent = old || '未填';
+          el.classList.toggle('empty', !old);
+          alert(e.message || '没保存上');
+        }
+      };
+
+      inp.addEventListener('keydown', e => {
+        if (e.key === 'Enter') { e.preventDefault(); done(true); }
+        else if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      });
+      inp.addEventListener('blur', () => done(true));
+    });
+  });
+}
+
+if (document.readyState !== 'loading') bindChapterEdit();
+else document.addEventListener('DOMContentLoaded', bindChapterEdit);

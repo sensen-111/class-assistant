@@ -357,3 +357,25 @@ def pick(bank, subject="", level="", qtype="", kw=""):
                 continue
         out.append(q)
     return out
+
+
+# ---------- 单字段修改（题库列表里点一下就能改章节/难度等） ----------
+ALLOWED_FIELDS = ("chapter", "level", "qtype", "subject", "source", "knowledge")
+
+
+def set_field(bank_file, qid, field, value):
+    if field not in ALLOWED_FIELDS:
+        raise SystemExit("这个字段改不了：%s" % field)
+    bank = load_bank(bank_file)
+    for q in bank["questions"]:
+        if q.get("id") == qid:
+            if field == "knowledge":
+                txt = str(value).replace("，", ",").replace("、", ",").replace(";", ",")
+                q[field] = [x.strip() for x in txt.split(",") if x.strip()]
+            elif field == "level":
+                q[field] = value if value in LEVELS else UNRATED
+            else:
+                q[field] = str(value).strip()
+            save_bank(bank_file, bank)
+            return q
+    raise SystemExit("题库里没有这道题：%s" % qid)

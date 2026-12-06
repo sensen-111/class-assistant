@@ -140,13 +140,14 @@
   <div class="tbl-wrap">
     <table class="mini-table" id="qlist">
       <thead>
-        <tr><th class="c-idx">#</th><th>题干</th><th class="c-tag">科目</th><th class="c-tag">难度</th><th class="c-tag">题型</th><th class="c-num">分值</th><th class="c-act">操作</th></tr>
+        <tr><th class="c-idx">#</th><th>题干</th><th class="c-ch">章节</th><th class="c-tag">科目</th><th class="c-tag">难度</th><th class="c-tag">题型</th><th class="c-num">分值</th><th class="c-act">操作</th></tr>
       </thead>
       <tbody>
         {% for r in qrows %}
         <tr data-id="{{ r.id }}">
           <td class="c-idx">{{ loop.index }}</td>
-          <td>{{ r.summary }}{% if r.chapter %}<span class="q-ch">{{ r.chapter }}</span>{% endif %}{% if r.kl %}<span class="q-kl">{{ r.kl }}</span>{% endif %}</td>
+          <td>{{ r.summary }}{% if r.kl %}<span class="q-kl">{{ r.kl }}</span>{% endif %}</td>
+          <td class="c-ch"><span class="q-edit-ch{% if not r.chapter %} empty{% endif %}" data-id="{{ r.id }}" title="点一下改章节">{{ r.chapter or '未填' }}</span></td>
           <td class="c-tag">{{ r.subject or '—' }}</td>
           <td class="c-tag"><span class="lv lv-{{ r.level }}">{{ r.level }}</span></td>
           <td class="c-tag">{{ r.qtype or '—' }}</td>
@@ -157,6 +158,9 @@
       </tbody>
     </table>
   </div>
+  <datalist id="chList">
+    {% for c in chapters %}<option value="{{ c }}"></option>{% endfor %}
+  </datalist>
   {% if not qrows and (subj or level or qtype or chapter) %}
   <p class="small">这个条件下没有题。<a href="/data?t=quiz">清掉筛选</a></p>
   {% endif %}
