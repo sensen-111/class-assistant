@@ -581,15 +581,17 @@ def page_assistant(view: str, request: Request):
         digests = [_class_digest(c) for c in classes.all_classes()]
         cur = classes.current()
         me = next((d for d in digests if d["id"] == cur), None)
-        others = [d for d in digests if d["id"] != cur and d["subjects"]]
+        # 对比口径：所有班（含本班）的平均，用户明确要求「需要加上本班的」
+        with_data = [d for d in digests if d["subjects"]]
         bucket = {}
-        for d in others:
+        for d in with_data:
             for s, v in d["subjects"].items():
                 bucket.setdefault(s, []).append(v)
         peers = {s: round(sum(v) / len(v), 1) for s, v in bucket.items()}
         subjects = sorted((me or {}).get("subjects") or peers)
+        peer_label = "全部 %d 个班的平均" % len(with_data) if with_data else "全部班级平均"
         ctx["vs_json"] = json.dumps({
-            "me": me, "peers": peers, "subjects": subjects,
+            "me": me, "peers": peers, "peersLabel": peer_label, "subjects": subjects,
             "digests": digests, "cur": cur,
         }, ensure_ascii=False)
         ctx["digests"] = digests
@@ -599,7 +601,8 @@ def page_assistant(view: str, request: Request):
             "people": (me or {}).get("people", 0),
             "n_subjects": len(subjects),
             "me_name": (me or {}).get("name") or "当前班级",
-            "has_peer": bool(others),
+            "has_peer": len(with_data) >= 2,
+            "peer_label": peer_label,
             "need": not (me and me.get("subjects")),
         }
     return _render(request, tpl, ctx)

@@ -23,10 +23,10 @@
   var radarDom = document.getElementById('vsRadar');
 
   function peerSeries(key) {
-    if (key === 'avg') return { name: '其余班平均', vals: peers };
+    if (key === 'avg') return { name: D.peersLabel || '全部班级平均', vals: peers };
     var d = null;
     for (var i = 0; i < others.length; i++) if (others[i].id === key) d = others[i];
-    return d ? { name: d.name, vals: d.subjects } : { name: '其余班平均', vals: peers };
+    return d ? { name: d.name, vals: d.subjects } : { name: D.peersLabel || '全部班级平均', vals: peers };
   }
 
   function drawRadar(key) {
@@ -67,7 +67,7 @@
 
   var peerSel = document.getElementById('vsPeer');
   if (peerSel) {
-    var opts = ['<option value="avg">其余 ' + others.length + ' 个班的平均</option>'];
+    var opts = ['<option value="avg">' + (D.peersLabel || '全部班级平均') + '</option>'];
     others.forEach(function (d) { opts.push('<option value="' + d.id + '">' + d.name + '</option>'); });
     peerSel.innerHTML = opts.join('');
     peerSel.addEventListener('change', function () { drawRadar(peerSel.value); });
