@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}{{ meta.title }} · 班级小助手{% endblock %}
+
+{% block main %}
+<div class="page-head">
+  <h1>{{ meta.title }}</h1>
+  <p>{{ meta.sub }}</p>
+</div>
+
+{% if not qrows %}
+<div class="card">
+  <div class="empty-state">
+    <div class="es-badge">题库是空的</div>
+    <p class="es-title">先去录几道题</p>
+    <p class="es-text">组卷用的是「已有数据 → 试题」里那份题库。</p>
+    <p><a class="btn-main" href="/import?t=quiz">去导入试题</a></p>
+  </div>
+</div>
+{% else %}
+
+<div class="pp-wrap">
+  <section class="card pp-left">
+    <h2>题库<span class="h2-note">{{ qrows | length }} 道</span></h2>
+    <div class="pp-filter">
+      <input type="search" id="ppKw" placeholder="搜题干或知识点">
+      <select id="ppSubj">
+        <option value="">全部科目</option>
+        {% for s in qstats.科目 %}<option>{{ s }}</option>{% endfor %}
+      </select>
+      <select id="ppLevel">
+        <option value="">全部难度</option>
+        {% for l in ['基础', '中档', '难', '未分级'] %}<option>{{ l }}</option>{% endfor %}
+      </select>
+    </div>
+    <ul class="pp-list" id="ppList">
+      {% for r in qrows %}
+      <li class="pp-item"
+          data-id="{{ r.id }}"
+          data-subj="{{ r.subject }}"
+          data-level="{{ r.level }}"
+          data-score="{{ r.score }}"
+          data-type="{{ r.qtype }}"
+          data-sum="{{ r.summary }}"
+          data-kw="{{ (r.summary ~ ' ' ~ r.kl) | lower }}">
+        <label>
+          <input type="checkbox" class="pp-ck" value="{{ r.id }}">
+          <span class="pp-txt">{{ r.summary }}</span>
+        </label>
+        <span class="pp-meta">{{ r.qtype }} · {{ '%g' | format(r.score) }} 分{% if r.level %} · {{ r.level }}{% endif %}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="hint" id="ppEmpty" hidden>没有符合条件的题。</p>
+  </section>
+
+  <section class="card pp-right">
+    <h2>卷子<span class="h2-note" id="ppStat">还没选题</span></h2>
+    <ul class="pp-picked" id="ppPicked"></ul>
+    <p class="hint" id="ppPickEmpty">左边勾几道题，这里会按顺序排出来。</p>
+
+    <form class="pp-form" id="ppForm" onsubmit="return false">
+      <label class="pp-row">标题
+        <input id="ppTitle" placeholder="例：化学式计算 · 专项加练">
+      </label>
+      <label class="pp-row">副标题
+        <input id="ppSub" placeholder="留空自动填「N 道题 · 满分 M 分」">
+      </label>
+      <label class="pp-row">提示（可选）
+        <input id="ppHint" placeholder="例：相对原子质量 H-1 C-12 N-14 O-16">
+      </label>
+      <button type="button" id="ppBuild" class="btn-main">生成卷子</button>
+      <p class="hint" id="ppMsg"></p>
+    </form>
+  </section>
+</div>
+
+{% endif %}
+{% endblock %}
+
+{% block script %}
+<script src="/static/js/paper.js?v={{ ver }}"></script>
+{% endblock %}

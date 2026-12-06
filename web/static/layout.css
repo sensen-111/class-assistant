@@ -853,3 +853,33 @@ button.mini.danger:hover:not(:disabled) {
 .q-edit-enum:hover { box-shadow: inset 0 -1px 0 rgba(74,108,247,.5); }
 .q-qt { border-bottom: 1px dashed #cfd8e6; color: #4a5a72; }
 .q-enum-in { font: inherit; padding: 1px 4px; border: 1px solid #8fb3e8; border-radius: 4px; background: #fff; }
+
+/* ===== 组卷 ===== */
+.pp-wrap { display: grid; grid-template-columns: 1fr 392px; gap: 16px; align-items: start; }
+.pp-left { display: flex; flex-direction: column; max-height: 74vh; }
+.pp-filter { display: flex; gap: 8px; margin: 10px 0 8px; flex-wrap: wrap; }
+.pp-filter input[type=search] { flex: 1; min-width: 150px; }
+.pp-filter select { width: auto; min-width: 108px; }
+.pp-list { list-style: none; margin: 0; padding: 0; overflow: auto; flex: 1; }
+.pp-item { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 7px 4px; border-bottom: 1px dashed #eef2f8; }
+.pp-item label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; min-width: 0; }
+.pp-item input[type=checkbox] { margin-top: 3px; }
+.pp-txt { font-size: 13px; color: #32435c; line-height: 1.5; }
+.pp-meta { font-size: 11.5px; color: #9fb0c9; white-space: nowrap; padding-top: 2px; }
+.pp-picked { list-style: none; margin: 10px 0 0; padding: 0; max-height: 34vh; overflow: auto; }
+.pp-picked-row { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px dashed #eef2f8; }
+.pp-no { width: 18px; flex: 0 0 18px; font-size: 12px; color: #9fb0c9; text-align: right; }
+.pp-ptxt { flex: 1; font-size: 12.5px; color: #32435c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-pmeta { font-size: 11.5px; color: #9fb0c9; }
+.pp-form { margin-top: 14px; border-top: 1px dashed #e3e9f2; padding-top: 12px; }
+.pp-row { display: block; margin: 8px 0; font-size: 13px; color: #5b6b82; }
+.pp-row input { display: block; width: 100%; margin-top: 4px; box-sizing: border-box; }
+.pp-form .btn-main { margin-top: 6px; }
+.pp-form .hint a { color: #2f6b45; font-weight: 600; }
+@media (max-width: 1100px) {
+  .pp-wrap { grid-template-columns: 1fr; }
+  .pp-left { max-height: none; }
+}
+
+#ppForm { display: block; }
+#ppForm .pp-row input { display: block; }

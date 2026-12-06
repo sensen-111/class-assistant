@@ -12,6 +12,7 @@
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -37,6 +38,7 @@ from validate import check_file
 import bank
 import classes
 import knowledge
+
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -102,6 +104,11 @@ def _find_project_root():
 
 
 PROJECT_ROOT = _find_project_root()
+
+# 逻辑层的 paper.py 在项目根，组卷要用它
+if PROJECT_ROOT not in sys.path:
+    sys.path.insert(0, PROJECT_ROOT)
+from paper import build as paper_build  # noqa: E402
 CORE_RUN = os.path.join(PROJECT_ROOT, "core_run.py")
 
 DATA_DIR = os.path.join(BASE, "data")
@@ -639,6 +646,117 @@ def _class_digest(c):
     return out
 
 
+_PAPER_BLANK = {"选择题": 0, "填空题": 1, "计算题": 5, "实验题": 4, "简答/论述": 6, "其他": 3}
+
+
+def _q_to_paper(q, no):
+    """把题库里的一道题翻成 paper.py 认的题纲格式。"""
+    stem = [x for x in (q.get("stem") or []) if x]
+    opts = [x for x in (q.get("options") or []) if x]
+    if opts:
+        # A4 两栏很窄，选项两两一行
+        for i in range(0, len(opts), 2):
+            stem.append("　　".join(opts[i:i + 2]))
+    subs = [x for x in (q.get("subs") or []) if x]
+    if not stem and not subs:
+        stem = ["（这道题还没有题干，先回题库补上）"]
+    sc = q.get("score") or 0
+    try:
+        sc = float(sc)
+        if sc == int(sc):
+            sc = int(sc)          # 10.0 要印成 10 分
+    except (TypeError, ValueError):
+        sc = 0
+    return {
+        "编号": no,
+        "分值": sc,
+        "标签": q.get("tag") or "",   # 老题纲把题干首句放在「标签」里，卷面要印出来
+        "题干": stem,
+        "小问": subs,
+        "留白": _PAPER_BLANK.get(q.get("qtype") or "", 3),
+        "答案": q.get("answer") or "",
+        "解析": [x for x in (q.get("analysis") or []) if x],
+        "验算": q.get("verify") or "",
+    }
+
+
+@app.get("/paper")
+def page_paper(request: Request):
+    _apply_class()
+    b = bank.load_bank(_bank_path())
+    shown = bank.pick(b)
+    rows = [{
+        "id": q.get("id"),
+        "summary": bank.summary(q),
+        "subject": q.get("subject") or "",
+        "level": q.get("level") or bank.UNRATED,
+        "qtype": q.get("qtype") or "",
+        "score": q.get("score") or 0,
+        "kl": "、".join(q.get("knowledge") or []),
+    } for q in shown]
+    return _render(request, "paper.html", {
+        "nav": "paper",
+        "meta": {"title": "组卷", "sub": "勾几道题，排好顺序，出一份能直接打印的 A4 卷子。"},
+        "qrows": rows,
+        "qstats": bank.stats(b),
+        "chapters": knowledge.chapter_names(knowledge.load(), None),
+    })
+
+
+@app.post("/api/paper/build")
+async def api_paper_build(request: Request):
+    _apply_class()
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求格式不对"}, status_code=400)
+    ids = [str(i) for i in (body.get("ids") or [])]
+    if not ids:
+        return JSONResponse({"ok": False, "error": "先勾几道题再生成"}, status_code=400)
+    b = bank.load_bank(_bank_path())
+    by_id = {q.get("id"): q for q in b.get("questions", [])}
+    picked = [by_id[i] for i in ids if i in by_id]
+    if not picked:
+        return JSONResponse({"ok": False, "error": "勾的题在题库里找不到了，刷新一下再试"}, status_code=400)
+
+    total = 0.0
+    for q in picked:
+        try:
+            total += float(q.get("score") or 0)
+        except (TypeError, ValueError):
+            pass
+
+    title = (body.get("title") or "").strip() or "专项加练"
+    sub = (body.get("subtitle") or "").strip()
+    if not sub:
+        parts = ["%d 道题" % len(picked)]
+        if total:
+            parts.append("满分 %g 分" % total)
+        sub = " · ".join(parts)
+    spec = {"标题": title, "副标题": sub, "题目": []}
+    hint = (body.get("hint") or "").strip()
+    if hint:
+        spec["提示"] = hint
+    tips = [x.strip() for x in (body.get("tips") or []) if str(x).strip()]
+    if tips:
+        spec["易错点"] = tips
+    for i, q in enumerate(picked, 1):
+        spec["题目"].append(_q_to_paper(q, i))
+
+    rid = "paper-" + datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = os.path.join(OUTPUT_DIR, rid)
+    os.makedirs(out_dir, exist_ok=True)
+    safe = re.sub(r'[\\/:*?"<>|]', "", title)[:40].strip() or "加练卷"
+    name = safe + ".docx"
+    out = os.path.join(out_dir, name)
+    try:
+        paper_build(spec, out)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "生成失败：%s" % e}, status_code=500)
+    return {"ok": True, "n": len(picked), "total": total, "name": name,
+            "url": "/download/%s/%s" % (rid, quote(name))}
+
+
 @app.get("/assistant/{view}")
 def page_assistant(view: str, request: Request):
     if view not in _ASSISTANT_VIEWS:
@@ -764,6 +882,8 @@ def _list_runs(limit=120):
         return []
     out = []
     for run_id in sorted(os.listdir(OUTPUT_DIR), reverse=True):
+        if run_id.startswith("paper-"):
+            continue                       # 组卷生成的文件不进报告库
         d = os.path.join(OUTPUT_DIR, run_id)
         if not os.path.isdir(d):
             continue
