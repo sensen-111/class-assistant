@@ -1,0 +1,82 @@
+{% extends "base.html" %}
+{% block title %}设置 · 班级小助手{% endblock %}
+
+{% block main %}
+<div class="page-head">
+  <h1>设置</h1>
+  <p>这里填的东西只存本机，不会外传。</p>
+</div>
+
+<div class="card">
+  <h2>AI 建议<span class="h2-note">可选，不填也能用</span></h2>
+  <p class="hint">填了之后，报告里的「培优补差建议」会由 AI 按你的班级数据现写；不填就用内置模板。只发聚合数字，不发姓名、学号、班级。</p>
+
+  {% if ai.key %}
+  <div class="ai-state">
+    <span class="ball ball-ok">已配置</span>
+    <span class="ai-mask">{{ ai.mask }}</span>
+    <span class="ai-model">模型 {{ ai.model }}</span>
+  </div>
+  {% else %}
+  <div class="ai-state"><span class="ball">还没配</span><span class="ai-mask">现在用的是内置模板文案</span></div>
+  {% endif %}
+
+  <form class="set-form" method="post" action="/api/ai/save">
+    <label class="set-row">
+      <span class="set-label">API Key</span>
+      <input class="set-input" type="password" name="key" autocomplete="off"
+             placeholder="{{ '改一个就重新填，留空表示不改' if ai.key else 'sk-...' }}">
+    </label>
+    <label class="set-row">
+      <span class="set-label">模型</span>
+      <input class="set-input" type="text" name="model" value="{{ ai.model or 'deepseek-chat' }}"
+             placeholder="deepseek-chat">
+    </label>
+    <div class="set-actions">
+      <button type="submit">保存</button>
+      <button type="button" class="mini" id="aiTest">测试连接</button>
+      {% if ai.key %}
+      <button type="button" class="mini danger" id="aiClear">清除</button>
+      {% endif %}
+    </div>
+    <p class="hint" id="aiMsg"></p>
+  </form>
+</div>
+
+<div class="card">
+  <h2>这些存在哪</h2>
+  <ul class="plain-list">
+    <li>AI key 存在 <code>web/data/ai.json</code>，跟着数据目录走，不进 git。</li>
+    <li>成绩和报告都存在 <code>web/data/classes/&lt;班级 id&gt;/</code>，一个班一套。</li>
+    <li>换电脑时把整个 <code>web/data</code> 拷过去就行。</li>
+  </ul>
+</div>
+{% endblock %}
+
+{% block script %}
+<script>
+(function () {
+  var msg = document.getElementById('aiMsg');
+  function say(t, bad) { msg.textContent = t; msg.style.color = bad ? '#b4494a' : '#2f6b45'; }
+
+  var t = document.getElementById('aiTest');
+  if (t) t.addEventListener('click', async function () {
+    t.disabled = true; say('正在连 DeepSeek…');
+    try {
+      var r = await fetch('/api/ai/test', { method: 'POST' });
+      var d = await r.json();
+      if (d.ok) say('✓ 连上了，模型回了一句「' + (d.reply || 'ok') + '」');
+      else say('✗ ' + (d.error || '连接失败'), true);
+    } catch (e) { say('✗ ' + e.message, true); }
+    t.disabled = false;
+  });
+
+  var c = document.getElementById('aiClear');
+  if (c) c.addEventListener('click', async function () {
+    if (!confirm('清掉已保存的 key？之后就用内置模板文案。')) return;
+    var r = await fetch('/api/ai/clear', { method: 'POST' });
+    if (r.ok) location.reload(); else say('✗ 清除失败', true);
+  });
+})();
+</script>
+{% endblock %}

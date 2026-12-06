@@ -20,6 +20,8 @@ import threading
 import time
 import webbrowser
 from datetime import datetime
+import urllib.error
+import urllib.request
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, Form, Request, UploadFile
@@ -35,6 +37,39 @@ from validate import check_file
 import classes
 
 BASE = os.path.dirname(os.path.abspath(__file__))
+
+# AI key 是全局的（不跟班级走），存在 web/data/ai.json，不进 git
+AI_CONF = os.path.join(BASE, "data", "ai.json")
+
+
+def _load_ai_conf():
+    try:
+        with open(AI_CONF, encoding="utf-8") as f:
+            d = json.load(f)
+        if isinstance(d, dict):
+            d["key"] = (d.get("key") or "").strip()
+            d["model"] = (d.get("model") or "").strip() or "deepseek-chat"
+            return d
+    except Exception:
+        pass
+    return {"key": "", "model": "deepseek-chat"}
+
+
+def _save_ai_conf(conf):
+    os.makedirs(os.path.dirname(AI_CONF), exist_ok=True)
+    tmp = AI_CONF + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(conf, f, ensure_ascii=False, indent=2)
+    os.replace(tmp, AI_CONF)
+
+
+def _mask_key(k):
+    k = (k or "").strip()
+    if not k:
+        return ""
+    if len(k) <= 10:
+        return k[:2] + "…"
+    return k[:6] + "…" + k[-4:]
 # 静态资源版本号：每次重启服务换一个，前端就不会抱着旧的 js/css 不放
 _START = int(time.time())
 
@@ -608,6 +643,71 @@ def page_assistant(view: str, request: Request):
     return _render(request, tpl, ctx)
 
 
+@app.get("/settings")
+def page_settings(request: Request):
+    conf = _load_ai_conf()
+    return _render(request, "settings.html", {
+        "nav": "settings",
+        "ai": {"key": conf.get("key", ""), "model": conf.get("model", "deepseek-chat"),
+               "mask": _mask_key(conf.get("key", ""))},
+    })
+
+
+@app.post("/api/ai/save")
+def api_ai_save(key: str = Form(default=""), model: str = Form(default="")):
+    conf = _load_ai_conf()
+    key = (key or "").strip()
+    if key:
+        conf["key"] = key
+    conf["model"] = (model or "").strip() or conf.get("model") or "deepseek-chat"
+    _save_ai_conf(conf)
+    return RedirectResponse("/settings?saved=1", status_code=303)
+
+
+@app.post("/api/ai/clear")
+def api_ai_clear():
+    conf = _load_ai_conf()
+    conf["key"] = ""
+    _save_ai_conf(conf)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/api/ai/test")
+def api_ai_test():
+    conf = _load_ai_conf()
+    key = conf.get("key", "")
+    if not key:
+        return JSONResponse({"ok": False, "error": "还没填 key，先保存一个"}, status_code=400)
+    payload = {
+        "model": conf.get("model") or "deepseek-chat",
+        "messages": [{"role": "user", "content": "只回复两个字：可以"}],
+        "max_tokens": 12,
+        "temperature": 0,
+    }
+    req = urllib.request.Request(
+        "https://api.deepseek.com/chat/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json",
+                 "Authorization": "Bearer " + key},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=25) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        reply = data["choices"][0]["message"]["content"].strip().replace("\n", " ")
+        return JSONResponse({"ok": True, "reply": reply[:20],
+                             "model": data.get("model") or conf.get("model")})
+    except urllib.error.HTTPError as e:
+        reason = ""
+        try:
+            body = json.loads(e.read().decode("utf-8"))
+            reason = (body.get("error") or {}).get("message") or ""
+        except Exception:
+            pass
+        return JSONResponse({"ok": False, "error": "HTTP %d %s" % (e.code, reason)})
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "%s: %s" % (type(e).__name__, e)})
+
+
 @app.get("/students")
 def page_students(request: Request):
     A = _load_last_analysis()
@@ -1088,6 +1188,12 @@ def _run_core(run_src, want_exams):
         extra_args.append("--order=%s" % ",".join(want_exams))
 
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    # 网页版里配的 AI key（优先级低于系统环境变量，不覆盖老师自己设的）
+    _cf = _load_ai_conf()
+    if _cf.get("key") and not os.environ.get("DEEPSEEK_API_KEY"):
+        env["DEEPSEEK_API_KEY"] = _cf["key"]
+    if _cf.get("model") and not os.environ.get("DEEPSEEK_MODEL"):
+        env["DEEPSEEK_MODEL"] = _cf["model"]
     # 报告封面要印「高二 3 班」这一行：表里没「班级」列时用它兜底
     prof = _load_profile() or {}
     klass_line = " ".join(x for x in (prof.get("grade", ""), prof.get("klass", "")) if x).strip()
