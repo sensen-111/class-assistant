@@ -215,10 +215,14 @@ runBtn.addEventListener('click', async () => {
     if (data.ok) {
       runStatus.textContent = '✓ 生成完成，用时 ' + data.elapsed + ' 秒';
       renderRunSummary(data.summary);
+      const cta = data.run_id
+        ? '<p class="print-cta"><a class="btn-line" href="/print/' + esc(data.run_id) +
+          '">打印预览</a><span class="muted">在浏览器里可以直接存成 PDF</span></p>'
+        : '';
       filesBox.innerHTML =
         '<ul class="downloads">' + data.files.map(f =>
           '<li><a href="' + esc(f.url) + '">' + esc(f.name) + '</a>' +
-          '<span class="muted">' + f.size_kb + ' KB</span></li>').join('') + '</ul>';
+          '<span class="muted">' + f.size_kb + ' KB</span></li>').join('') + '</ul>' + cta;
     } else {
       runStatus.textContent = '✗ ' + (data.errors || ['生成失败']).join('；');
       if (data.log) {

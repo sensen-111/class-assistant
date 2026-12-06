@@ -561,3 +561,7 @@ p.hint:empty { display: none; }
   .ov-grid { grid-template-columns: 1fr; }
   .ov-side { position: static; }
 }
+
+/* 生成完成后的一键打印入口 */
+.print-cta { margin: 14px 0 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.print-cta .muted { font-size: 12px; color: #8a97ad; }
