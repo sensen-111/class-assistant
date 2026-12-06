@@ -488,17 +488,17 @@ def page_data(request: Request, t: str = "exam"):
 
 _ASSISTANT_VIEWS = {
     "single": ("成绩分析",
-               "",
-               "各科柱状图 + 分布直方图 + 本场进退步名单。"),
+               "这一场考得怎么样：各科水平、分数分布、谁进了谁退了。",
+               "assistant_single.html"),
     "trend": ("进步曲线",
-              "几次考试连起来看：班级总分怎么走、各科怎么走、谁在爬坡谁在滑。",
-              "总分趋势折线 + 各科趋势折线 + 进步最多和退步最多的名单。"),
+              "几次考试连起来看：班级总分怎么走、各科怎么走。",
+              "assistant_trend.html"),
     "potential": ("潜力生挖掘",
-                  "总分不高但单科冒尖、或者进步幅度大的学生，别漏了。",
-                  "按「单科得分率 - 本人总分得分率」和「较上次提分」两个维度挑人。"),
+                  "总分还不高，但一直在往上爬的那几个。",
+                  "assistant_potential.html"),
     "vs": ("班级对对碰",
            "两个班的成绩摆在一起比。",
-           "库里目前只存一个班，要先支持多班级 —— 排在最后。"),
+           "assistant_vs.html"),
 }
 
 
@@ -506,27 +506,32 @@ _ASSISTANT_VIEWS = {
 def page_assistant(view: str, request: Request):
     if view not in _ASSISTANT_VIEWS:
         return RedirectResponse("/assistant/single", status_code=303)
-    title, sub, todo = _ASSISTANT_VIEWS[view]
-    prof = _load_profile() or {}
-    classes = []
-    if prof:
-        st = {}
-        try:
-            st = _db().class_stats()
-        except Exception:  # noqa: BLE001  库还没建就当没有
-            st = {}
-        classes.append({
-            "name": " ".join(x for x in (prof.get("grade", ""), prof.get("klass", "")) if x).strip(),
-            "school": prof.get("school", "") or "",
-            "teacher": prof.get("teacher", "") or "",
-            "people": st.get("students", 0),
-            "exams": st.get("exams", 0),
-        })
-    return _render(request, "assistant.html", {
+    title, sub, tpl = _ASSISTANT_VIEWS[view]
+    A = _load_last_analysis()
+    ctx = {
         "nav": view,
-        "meta": {"title": title, "sub": sub, "todo": todo},
-        "classes": classes,
-    })
+        "meta": {"title": title, "sub": sub},
+        "has_analysis": bool(A),
+        "data_json": json.dumps(A, ensure_ascii=False) if A else "",
+    }
+    if view == "vs":
+        prof = _load_profile() or {}
+        classes = []
+        if prof:
+            st = {}
+            try:
+                st = _db().class_stats()
+            except Exception:  # noqa: BLE001  库还没建就当没有
+                st = {}
+            classes.append({
+                "name": " ".join(x for x in (prof.get("grade", ""), prof.get("klass", "")) if x).strip(),
+                "school": prof.get("school", "") or "",
+                "teacher": prof.get("teacher", "") or "",
+                "people": st.get("students", 0),
+                "exams": st.get("exams", 0),
+            })
+        ctx["classes"] = classes
+    return _render(request, tpl, ctx)
 
 
 @app.get("/students")

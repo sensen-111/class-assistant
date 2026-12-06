@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}{{ meta.title }} · 班级小助手{% endblock %}
+
+{% block main %}
+<div class="page-head">
+  <h1>{{ meta.title }}</h1>
+  <p>{{ meta.sub }}</p>
+</div>
+
+{% if not has_analysis %}
+<div class="card empty-state">
+  <div class="es-title">还没有分析过成绩</div>
+  <div class="es-text">先去导入成绩、然后在「已有数据」里生成一次，这里就有东西看了。</div>
+  <p style="margin-top:14px"><a class="btn-main" href="/import">去导入数据</a></p>
+</div>
+{% else %}
+
+<div class="card">
+  <h2>各科水平 <span class="h2-note" id="whichExam"></span></h2>
+  <p class="hint">柱子是平均分，线是及格率。哪一科拖后腿一眼能看出来。</p>
+  <div class="chart-box"><div id="cSubj" class="chart"></div></div>
+</div>
+
+<div class="al-grid">
+  <div class="card">
+    <h2>分数分布</h2>
+    <p class="hint">按总分分段数人。两头尖说明拉得太开，中间鼓说明大多数人挤在中间。</p>
+    <div class="chart-box"><div id="cDist" class="chart"></div></div>
+  </div>
+  <div class="card">
+    <h2>各科及格率</h2>
+    <p class="hint">按各科自己的满分算，不同满分的科目之间也能比。</p>
+    <div class="chart-box"><div id="cPass" class="chart"></div></div>
+  </div>
+</div>
+
+<div class="al-grid2">
+  <div class="card">
+    <h2>这一场进步最多</h2>
+    <p class="hint">跟上一场比，名次往前走得最多的几位。</p>
+    <ul class="mv-list" id="upList"></ul>
+  </div>
+  <div class="card">
+    <h2>这一场退步最多</h2>
+    <p class="hint">不用急着找人谈话，先看看是不是整体都退了。</p>
+    <ul class="mv-list" id="downList"></ul>
+  </div>
+</div>
+
+<div class="card">
+  <h2>偏科生</h2>
+  <p class="hint">总分名次不高，但某一科比总分名次靠前很多——这科是能拉分的地方。</p>
+  <div class="tbl-wrap"><table class="mini-table" id="weakTable"></table></div>
+</div>
+
+<script type="application/json" id="asData">{{ data_json | safe }}</script>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+<script src="/static/js/echarts.min.js?v={{ ver }}"></script>
+<script src="/static/js/assistant_single.js?v={{ ver }}"></script>
+{% endblock %}

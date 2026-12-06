@@ -565,3 +565,77 @@ p.hint:empty { display: none; }
 /* 生成完成后的一键打印入口 */
 .print-cta { margin: 14px 0 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .print-cta .muted { font-size: 12px; color: #8a97ad; }
+
+/* ===== 小助手三视图（成绩分析 / 进步曲线 / 潜力生） ===== */
+.h2-note { font-size: 12px; color: #a9b4c6; font-weight: 400; margin-left: 8px; }
+.chart-box { margin-top: 6px; }
+.chart-box.tall .chart { height: 320px; }
+
+.al-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.al-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.al-grid > .card, .al-grid2 > .card { margin-bottom: 0; }
+.al-grid + .al-grid2, .al-grid2 + .card, .al-grid + .card { margin-top: 18px; }
+
+/* 名单行 */
+.mv-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.mv-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 2px; border-bottom: 1px dashed #edf1f7; font-size: 13.5px;
+}
+.mv-row:last-child { border-bottom: none; }
+.mv-row.tall { display: block; }
+.mv-line1 { display: flex; align-items: center; gap: 10px; }
+.mv-name { color: #1f2937; font-weight: 500; }
+.mv-subj {
+  font-size: 11.5px; color: #7c8a9e; background: #f3f6fb;
+  padding: 1px 7px; border-radius: 9px;
+}
+.mv-num { margin-left: auto; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.mv-num.up { color: #1f9d55; }
+.mv-num.down { color: #d9534f; }
+.mv-path {
+  margin-top: 4px; font-size: 12px; color: #8a97ad;
+  font-variant-numeric: tabular-nums; letter-spacing: .2px;
+}
+.mv-empty { color: #9aa7b8; font-size: 13px; padding: 10px 2px; }
+.sub-h { font-size: 13px; color: #334155; margin: 0 0 4px; font-weight: 600; }
+
+/* 偏科表 */
+.tbl-wrap { margin-top: 8px; overflow-x: auto; }
+.mini-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mini-table th {
+  text-align: left; font-weight: 500; color: #7c8a9e; font-size: 12px;
+  padding: 7px 10px; background: #f7f9fc; border-bottom: 1px solid #e6ecf5;
+}
+.mini-table td { padding: 8px 10px; border-bottom: 1px solid #f0f4fa; color: #334155; }
+.mini-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.mini-table td.num.up { color: #1f9d55; }
+.mini-table td.c-subj { color: #4a6cf7; }
+.mini-table .mini-empty { text-align: center; color: #9aa7b8; padding: 18px 0; }
+
+/* 潜力生卡片 */
+.pot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; margin-top: 6px; }
+.pot-card {
+  border: 1px solid #e8eef7; border-radius: 10px; padding: 12px 13px; background: #fcfeff;
+}
+.pot-head { display: flex; align-items: center; gap: 8px; }
+.pot-name { font-size: 14.5px; font-weight: 600; color: #1b3a5c; }
+.pot-badge {
+  margin-left: auto; font-size: 11px; color: #1f9d55;
+  background: #eaf7ef; padding: 2px 7px; border-radius: 9px;
+}
+.pot-bars { display: flex; align-items: flex-end; gap: 5px; height: 54px; margin: 10px 0 6px; }
+.pot-bar { flex: 1; background: #8fb3e8; border-radius: 3px 3px 0 0; min-height: 4px; }
+.pot-bar.none { background: #e8edf5; }
+.pot-seq { font-size: 11.5px; color: #8a97ad; font-variant-numeric: tabular-nums; }
+.pot-foot { font-size: 11.5px; color: #7c8a9e; margin-top: 5px; }
+.pot-empty { color: #8a97ad; font-size: 13px; line-height: 1.9; padding: 6px 2px; }
+
+/* 口径说明列表 */
+.plain-list { margin: 6px 0 0; padding-left: 20px; color: #4b5563; font-size: 13px; line-height: 2; }
+.plain-list b { color: #1f3864; }
+
+@media (max-width: 900px) {
+  .al-grid, .al-grid2 { grid-template-columns: 1fr; }
+  .al-grid > .card, .al-grid2 > .card { margin-bottom: 14px; }
+}

@@ -3,9 +3,9 @@
 {% block main %}
 <div class="page-head">
   <h1>{{ meta.title }}</h1>
+  <p>{{ meta.sub }}</p>
 </div>
 
-{% if nav == 'vs' %}
 <div class="card">
   <h2>已添加的班级</h2>
   {% if classes %}
@@ -20,15 +20,9 @@
     </div>
     {% endfor %}
   </div>
-  <p class="small">只能对比已添加的班级。再添一个班要先支持多班级，排在后面。</p>
+  <p class="hint">要两个班摆在一起比，得先支持「一个库里存多个班、每个班各自的数据」——这块排在试题前面。</p>
   {% else %}
-  <p class="small">还没添加班级。<a href="/setup">去添加</a></p>
+  <p class="hint">还没添加班级。<a href="/setup">去添加</a></p>
   {% endif %}
 </div>
-{% else %}
-<div class="card todo-card">
-  <span class="todo-badge">待开发</span>
-  <p>{{ meta.todo }}</p>
-</div>
-{% endif %}
 {% endblock %}

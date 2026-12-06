@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+
+{% block title %}{{ meta.title }} · 班级小助手{% endblock %}
+
+{% block main %}
+<div class="page-head">
+  <h1>{{ meta.title }}</h1>
+  <p>{{ meta.sub }}</p>
+</div>
+
+{% if not has_analysis %}
+<div class="card empty-state">
+  <div class="es-title">还没有分析过成绩</div>
+  <div class="es-text">先去导入成绩、然后在「已有数据」里生成一次，这里就有东西看了。</div>
+  <p style="margin-top:14px"><a class="btn-main" href="/import">去导入数据</a></p>
+</div>
+{% else %}
+
+<div class="card">
+  <h2>这批孩子值得多看一眼 <span class="h2-note" id="potNote"></span></h2>
+  <p class="hint">挑人标准：<b>总分还没到班平均</b>，但<b>最近连着几场一直在涨</b>。这种人拉一把见效最快。</p>
+  <div class="pot-grid" id="potGrid"></div>
+</div>
+
+<div class="card">
+  <h2>把口径说清楚</h2>
+  <ul class="plain-list">
+    <li><b>总分还没到班平均</b>：最后一场总分低于全班平均分，说明现在成绩还不算好。</li>
+    <li><b>最近连着几场一直在涨</b>：从最后一场往前数，相邻两场总分都在往上走，至少连续两场。</li>
+    <li>两条都满足才进来，所以名单一般不会太长——挑的是「已经在往上走、值得再加把劲」的，不是「成绩差需要补」的。</li>
+    <li>某一场缺考（没有总分）会让连续性断掉，那一位就不会出现在这里。</li>
+  </ul>
+</div>
+
+<script type="application/json" id="apData">{{ data_json | safe }}</script>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+<script src="/static/js/assistant_potential.js?v={{ ver }}"></script>
+{% endblock %}
