@@ -883,3 +883,29 @@ button.mini.danger:hover:not(:disabled) {
 
 #ppForm { display: block; }
 #ppForm .pp-row input { display: block; }
+
+/* ===== 登分页 ===== */
+.mk-pick select { padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; background: #fff; min-width: 380px; }
+.mk-table-wrap { overflow: auto; max-height: 560px; border: 1px solid var(--line); border-radius: 10px; }
+.mk-table { border-collapse: separate; border-spacing: 0; font-size: 12.5px; width: max-content; min-width: 100%; }
+.mk-table th, .mk-table td { border-bottom: 1px solid #eef2f8; padding: 4px 6px; text-align: center; }
+.mk-table thead th { position: sticky; top: 0; background: #eaf0f9; z-index: 2; font-weight: 600; color: #3c4a63; line-height: 1.5; }
+.mk-full { color: #8a97ad; font-size: 11px; font-weight: 400; }
+.mk-table .mk-nm { position: sticky; left: 0; background: #fff; text-align: left; white-space: nowrap; padding-left: 12px; z-index: 1; }
+.mk-table thead .mk-nm { background: #eaf0f9; z-index: 3; }
+.mk-sid { display: block; color: #a9b4c6; font-size: 10.5px; }
+.mk-in { width: 54px; text-align: center; font: inherit; padding: 3px 4px; border: 1px solid #dbe3ee; border-radius: 6px; background: #fff; }
+.mk-in:focus { outline: none; border-color: #4a6cf7; box-shadow: 0 0 0 3px rgba(74,108,247,.12); background: #f7faff; }
+.mk-table .mk-sm { position: sticky; right: 0; background: #fff; font-weight: 600; color: #1b3a5c; min-width: 64px; }
+.mk-table thead .mk-sm { background: #eaf0f9; z-index: 3; }
+.mk-bar { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
+.mk-rate { display: inline-block; width: 110px; height: 7px; background: #eef2f8; border-radius: 4px; overflow: hidden; vertical-align: middle; margin-right: 8px; }
+.mk-bar-in { display: block; height: 100%; background: #8fb3e8; }
+.mk-bar-in.low { background: #f0a8a8; }
+.mk-rate-n { font-weight: 600; color: #2f6b45; }
+.mk-rate-n.low { color: #b4494a; }
+.mk-na { color: #a9b4c6; }
+.mk-rate-cell { text-align: left !important; white-space: nowrap; }
+
+#mkMsg:empty { display: none; }
+.mk-cht th.num, .mk-cht td.num { white-space: nowrap; }

@@ -38,6 +38,7 @@ from validate import check_file
 import bank
 import classes
 import knowledge
+import marks
 
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -753,8 +754,98 @@ async def api_paper_build(request: Request):
         paper_build(spec, out)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"ok": False, "error": "生成失败：%s" % e}, status_code=500)
-    return {"ok": True, "n": len(picked), "total": total, "name": name,
+
+    # 记一笔卷子档案：登分和章节得分率都靠它（存的是组卷当时的快照）
+    try:
+        marks.add_paper(DATA_DIR, {
+            "id": rid,
+            "title": title,
+            "items": [{
+                "qid": q.get("id"),
+                "no": i,
+                "score": q.get("score"),
+                "summary": (q.get("tag") or (q.get("stem") or [""])[0] or "")[:64],
+                "chapter": q.get("chapter") or "",
+                "knowledge": q.get("knowledge") or [],
+                "qtype": q.get("qtype") or "",
+                "level": q.get("level") or "",
+                "subject": q.get("subject") or "",
+            } for i, q in enumerate(picked, 1)],
+        })
+    except Exception:  # noqa: BLE001
+        pass
+    return {"ok": True, "n": len(picked), "total": total, "name": name, "paper_id": rid,
             "url": "/download/%s/%s" % (rid, quote(name))}
+
+
+def _students():
+    """当前班的学生名单（登分表用）。库不在就是空。"""
+    try:
+        p = classes.db_path(classes.current())
+        if not os.path.exists(p):
+            return []
+        con = sqlite3.connect(p)
+        try:
+            rows = con.execute("SELECT sid, name FROM students ORDER BY sid").fetchall()
+        finally:
+            con.close()
+        return [{"sid": str(r[0]), "name": r[1] or ""} for r in rows]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+@app.get("/marks")
+def page_marks(request: Request, pid: str = ""):
+    _apply_class()
+    papers = marks.list_papers(DATA_DIR)
+    cur = marks.get_paper(DATA_DIR, pid) if pid else None
+    if cur is None and papers:
+        cur = papers[0]
+    stu = _students()
+    rows, chapters, stu_rows, filled = [], [], [], 0
+    if cur:
+        got = marks.load_marks(DATA_DIR, cur["id"])
+        nos = [str(it["no"]) for it in cur["items"]]
+        for s in stu:
+            cells = got.get(str(s["sid"])) or {}
+            if cells:
+                filled += 1
+            rows.append({
+                "sid": s["sid"], "name": s["name"],
+                "cells": {n: cells.get(n) for n in nos},
+            })
+        chapters = marks.chapter_stats(cur, got)
+        stu_rows = marks.student_stats(cur, got, stu)
+    return _render(request, "marks.html", {
+        "nav": "marks",
+        "papers": papers,
+        "cur": cur,
+        "rows": rows,
+        "chapters": chapters,
+        "stu_rows": stu_rows,
+        "n_stu": len(stu),
+        "n_filled": filled,
+    })
+
+
+@app.post("/api/marks/save")
+async def api_marks_save(request: Request):
+    _apply_class()
+    try:
+        body = await request.json()
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "请求格式不对"}, status_code=400)
+    pid = (body.get("paper_id") or "").strip()
+    p = marks.get_paper(DATA_DIR, pid)
+    if not p:
+        return JSONResponse({"ok": False, "error": "这张卷子找不到了，刷新一下"}, status_code=400)
+    try:
+        clean = marks.save_marks(DATA_DIR, pid, body.get("rows") or {})
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "存不进去：%s" % e}, status_code=500)
+    got = marks.load_marks(DATA_DIR, pid)
+    return {"ok": True, "students": len(clean),
+            "chapters": marks.chapter_stats(p, got)}
 
 
 @app.get("/assistant/{view}")

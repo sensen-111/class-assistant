@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}登分 · 班级小助手{% endblock %}
+
+{% block main %}
+<div class="page-head">
+  <h1>登分</h1>
+  <p>卷子发下去考完，按题号一格一格填分。填完点保存，下面就知道哪个章节最卡。</p>
+</div>
+
+{% if not papers %}
+<div class="empty-state">
+  <div class="es-badge">还没有卷子</div>
+  <div class="es-title">先去组一张</div>
+  <div class="es-text">登分是对着「组过的卷子」填的 —— 组卷时每道题的分值和章节已经记下来了。</div>
+  <a class="btn-main" href="/paper">去组卷</a>
+</div>
+{% else %}
+
+<div class="card">
+  <h2>选一张卷子<span class="h2-note">共 {{ papers|length }} 张</span></h2>
+  <form method="get" action="/marks" class="mk-pick">
+    <select name="pid" onchange="this.form.submit()">
+      {% for p in papers %}
+      <option value="{{ p.id }}"{% if cur and cur.id == p.id %} selected{% endif %}>
+        {{ p.title }} · {{ p['items']|length }} 题 · 满分 {{ '%g'|format(p.total) }} 分 · {{ p.created }}
+      </option>
+      {% endfor %}
+    </select>
+  </form>
+  <p class="hint">空格子表示还没登，<strong>不会按 0 分算</strong>；缺考的同学就留空。</p>
+</div>
+
+<div class="card">
+  <h2>逐题登分<span class="h2-note">{{ n_stu }} 名学生 · 已填 {{ n_filled }} 人</span></h2>
+  <div class="mk-table-wrap">
+    <table class="mk-table" id="mkTable" data-pid="{{ cur.id }}" data-total="{{ '%g'|format(cur.total) }}">
+      <thead>
+        <tr>
+          <th class="mk-nm">学生</th>
+          {% for it in cur['items'] %}
+          <th title="{{ it.summary }}">第 {{ it.no }} 题<br><span class="mk-full">{{ '%g'|format(it.score) }} 分</span></th>
+          {% endfor %}
+          <th class="mk-sm">合计</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr data-sid="{{ r.sid }}">
+          <td class="mk-nm">{{ r.name }}<span class="mk-sid">{{ r.sid }}</span></td>
+          {% for it in cur['items'] %}
+          {% set v = r.cells.get(it.no|string) %}
+          <td><input type="text" inputmode="decimal" class="mk-in" data-no="{{ it.no }}" data-full="{{ '%g'|format(it.score) }}" value="{% if v is not none %}{{ '%g'|format(v) }}{% endif %}"></td>
+          {% endfor %}
+          <td class="mk-sm mk-sum" data-sid="{{ r.sid }}">—</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="mk-bar">
+    <button type="button" id="mkSave" class="btn-main">保存这批分</button>
+    <span id="mkMsg" class="hint"></span>
+  </div>
+</div>
+
+<div class="card">
+  <h2>章节得分率<span class="h2-note">分母是「真登过分的学生」的满分</span></h2>
+  <p class="hint">越靠前越该补。低于 60% 的章节建议单独挑几道题重练。</p>
+  <div id="mkChWrap">
+    {% if chapters %}
+    <table class="mini-table mk-cht" id="mkChT">
+      <thead><tr><th>章节</th><th class="num">题数</th><th class="num">满分</th><th class="num">实得</th><th>得分率</th></tr></thead>
+      <tbody>
+        {% for c in chapters %}
+        <tr>
+          <td class="c-subj">{{ c.chapter }}</td>
+          <td class="num">{{ c.questions }}</td>
+          <td class="num">{{ c.done_full }}</td>
+          <td class="num">{{ c.got }}</td>
+          <td class="mk-rate-cell">
+            {% if c.rate is none %}<span class="mk-na">还没登分</span>{% else %}
+            <div class="mk-rate"><span class="mk-bar-in{% if c.rate < 60 %} low{% endif %}" style="width: {{ c.rate }}%"></span></div>
+            <span class="mk-rate-n{% if c.rate < 60 %} low{% endif %}">{{ c.rate }}%</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="hint" id="mkChEmpty">还没登分。</p>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block script %}
+{% if papers %}<script src="/static/js/marks.js?v={{ ver }}"></script>{% endif %}
+{% endblock %}
