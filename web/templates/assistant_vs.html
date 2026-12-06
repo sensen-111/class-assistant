@@ -1,28 +1,63 @@
 {% extends "base.html" %}
 {% block title %}{{ meta.title }} · 班级小助手{% endblock %}
+
 {% block main %}
 <div class="page-head">
   <h1>{{ meta.title }}</h1>
   <p>{{ meta.sub }}</p>
 </div>
 
+{% if vs.has_peer %}
 <div class="card">
-  <h2>已添加的班级</h2>
-  {% if classes %}
+  <div class="vs-nums">
+    <div class="vs-num"><b>{{ vs.people }}</b><span>本班参考人数</span></div>
+    <div class="vs-num"><b>{{ vs.n_classes }}</b><span>已添加的班级</span></div>
+    <div class="vs-num"><b>{{ vs.n_subjects }}</b><span>门学科</span></div>
+  </div>
+</div>
+
+<div class="al-grid2">
+  <div class="card">
+    <h2>学科雷达<span class="h2-note">{{ vs.me_name }} vs 其他班平均</span></h2>
+    <p class="hint">{{ hints['学科雷达'] }}</p>
+    <div class="chart-box"><div id="vsRadar" class="chart"></div></div>
+  </div>
+  <div class="card">
+    <h2>各班平均总分<span class="h2-note">最后一场</span></h2>
+    <p class="hint">{{ hints['各班总分'] }}</p>
+    <div class="chart-box"><div id="vsTotal" class="chart"></div></div>
+  </div>
+</div>
+
+{% if not vs.has_peer %}
+<div class="card">
+  <p class="empty-state2">只有一个班，没得对碰。去<a href="/classes">班级</a>再加一个，各自导入成绩后就能比了。</p>
+</div>
+{% endif %}
+
+<div class="card">
+  <h2>参与对比的班级</h2>
   <div class="class-list">
-    {% for c in classes %}
-    <div class="class-row">
-      <div>
-        <p class="class-row-name">{{ c.name }}</p>
-        <p class="cc-meta">{{ c.school }}{% if c.teacher %} · 班主任 {{ c.teacher }}{% endif %} · {{ c.people }} 名学生 · {{ c.exams }} 场考试</p>
+    {% for d in digests %}
+    <div class="class-row{% if d.id == cur %} on{% endif %}">
+      <div class="class-row-main">
+        <div class="class-row-name">{{ d.name }}{% if d.id == cur %} <span class="ball">本班</span>{% endif %}</div>
+        <div class="class-row-meta">{{ d.people }} 名学生{% if d.exam %} · {{ d.exam }}{% endif %}{% if d.total %} · 平均总分 {{ d.total }}{% endif %}</div>
       </div>
-      <span class="todo-badge">当前</span>
     </div>
     {% endfor %}
   </div>
-  <p class="hint">要两个班摆在一起比，得先支持「一个库里存多个班、每个班各自的数据」——这块排在试题前面。</p>
-  {% else %}
-  <p class="hint">还没添加班级。<a href="/setup">去添加</a></p>
-  {% endif %}
 </div>
+{% else %}
+<div class="card">
+  <p class="empty-state2">先跑一次分析，才有数据可对碰。<a href="/data">去已有数据生成</a></p>
+</div>
+{% endif %}
+
+<script type="application/json" id="vsData">{{ vs_json | safe }}</script>
+{% endblock %}
+
+{% block script %}
+<script src="/static/js/echarts.min.js?v={{ ver }}"></script>
+<script src="/static/js/assistant_vs.js?v={{ ver }}"></script>
 {% endblock %}

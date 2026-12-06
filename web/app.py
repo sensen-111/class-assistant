@@ -13,6 +13,7 @@
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -31,6 +32,7 @@ from store import (_db, check_same_name, delete_exam, delete_past_cache,
                    export_past, history_exams, list_exams_many,
                    rename_exam_in_file)
 from validate import check_file
+import classes
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 # 静态资源版本号：每次重启服务换一个，前端就不会抱着旧的 js/css 不放
@@ -69,10 +71,32 @@ DATA_DIR = os.path.join(BASE, "data")
 UPLOAD_DIR = os.path.join(DATA_DIR, "uploads")
 OUTPUT_DIR = os.path.join(DATA_DIR, "outputs")
 META_DIR = os.path.join(DATA_DIR, "meta")          # 每次生成后存档 meta（含各科满分）
-PROFILE_PATH = os.path.join(DATA_DIR, "profile.json")   # 年级/班级/学校（第一次进网页时填）
+PROFILE_PATH = os.path.join(DATA_DIR, "profile.json")   # 年级/班级/学校（旧路径，现在存在 classes.json）
 LAST_ANALYSIS = os.path.join(DATA_DIR, "last_analysis.json")  # 最近一次生成的完整分析（概览页直接吃它）
 for d in (UPLOAD_DIR, OUTPUT_DIR, META_DIR):
     os.makedirs(d, exist_ok=True)
+
+
+def _apply_class():
+    """把上面这些全局路径切到「当前班级」的目录上（每个请求进来先调一次）。"""
+    global DATA_DIR, UPLOAD_DIR, OUTPUT_DIR, META_DIR, PROFILE_PATH, LAST_ANALYSIS
+    try:
+        classes.migrate_legacy()
+    except Exception:
+        pass
+    cid = classes.current()
+    if not cid:
+        return None
+    d = classes.dir_of(cid)
+    classes.ensure_dirs(cid)
+    DATA_DIR = d
+    UPLOAD_DIR = os.path.join(d, "uploads")
+    OUTPUT_DIR = os.path.join(d, "outputs")
+    META_DIR = os.path.join(d, "meta")
+    PROFILE_PATH = os.path.join(d, "profile.json")
+    LAST_ANALYSIS = os.path.join(d, "last_analysis.json")
+    return cid
+
 
 ALLOWED_EXT = (".xlsx", ".xlsm", ".csv")
 MAX_MB = 30
@@ -81,6 +105,16 @@ RUN_TIMEOUT = 180
 app = FastAPI(title="班级小助手")
 app.mount("/static", StaticFiles(directory=os.path.join(BASE, "static")), name="static")
 templates = Jinja2Templates(directory=os.path.join(BASE, "templates"))
+
+
+@app.middleware("http")
+async def _class_scope(request, call_next):
+    """每个请求先切到当前班级的目录，页面和接口才都落在同一套数据上。"""
+    try:
+        _apply_class()
+    except Exception:
+        pass
+    return await call_next(request)
 
 
 def _recent_uploads(n=10):
@@ -137,14 +171,11 @@ def _archive_meta(run_id):
 
 
 def _load_profile():
-    """读本机存的年级/班级/学校。没存过（或是坏的）就返回 None。"""
-    try:
-        with open(PROFILE_PATH, encoding="utf-8") as f:
-            data = json.load(f)
-        if isinstance(data, dict) and data.get("grade") and data.get("klass"):
-            return data
-    except (OSError, ValueError):
-        pass
+    """读当前班级的年级/班级/学校/班主任。没有班级时返回 None。"""
+    c = classes.get(classes.current())
+    if c and (c.get("grade") or c.get("klass")):
+        return {"grade": c.get("grade", ""), "klass": c.get("klass", ""),
+                "school": c.get("school", ""), "teacher": c.get("teacher", "")}
     return None
 
 
@@ -499,6 +530,40 @@ _ASSISTANT_VIEWS = {
 }
 
 
+def _class_digest(c):
+    """一个班的横向摘要：人数、最后一场的各科平均、总分平均（对碰页用）。"""
+    cid = c.get("id", "")
+    out = {"id": cid, "name": classes.display_name(c), "people": 0,
+           "subjects": {}, "total": 0.0, "exam": "", "school": c.get("school") or ""}
+    p = classes.db_path(cid)
+    if not os.path.isfile(p):
+        return out
+    try:
+        con = sqlite3.connect(p)
+    except Exception:
+        return out
+    try:
+        out["people"] = con.execute("SELECT COUNT(*) FROM students").fetchone()[0]
+        row = con.execute("SELECT id, name FROM exams ORDER BY id DESC LIMIT 1").fetchone()
+        if not row:
+            return out
+        eid, en = row
+        out["exam"] = en
+        for s, v in con.execute(
+                "SELECT subject, AVG(score) FROM scores WHERE exam_id=? "
+                "AND score IS NOT NULL GROUP BY subject", (eid,)):
+            out["subjects"][s] = round(float(v or 0), 1)
+        t = con.execute(
+            "SELECT AVG(t) FROM (SELECT sid, SUM(score) t FROM scores "
+            "WHERE exam_id=? AND score IS NOT NULL GROUP BY sid)", (eid,)).fetchone()[0]
+        out["total"] = round(float(t or 0), 1)
+    except Exception:
+        pass
+    finally:
+        con.close()
+    return out
+
+
 @app.get("/assistant/{view}")
 def page_assistant(view: str, request: Request):
     if view not in _ASSISTANT_VIEWS:
@@ -513,22 +578,29 @@ def page_assistant(view: str, request: Request):
         "hints": _phrases().get("页面说明", {}).get(title, {}) or {},
     }
     if view == "vs":
-        prof = _load_profile() or {}
-        classes = []
-        if prof:
-            st = {}
-            try:
-                st = _db().class_stats()
-            except Exception:  # noqa: BLE001  库还没建就当没有
-                st = {}
-            classes.append({
-                "name": " ".join(x for x in (prof.get("grade", ""), prof.get("klass", "")) if x).strip(),
-                "school": prof.get("school", "") or "",
-                "teacher": prof.get("teacher", "") or "",
-                "people": st.get("students", 0),
-                "exams": st.get("exams", 0),
-            })
-        ctx["classes"] = classes
+        digests = [_class_digest(c) for c in classes.all_classes()]
+        cur = classes.current()
+        me = next((d for d in digests if d["id"] == cur), None)
+        others = [d for d in digests if d["id"] != cur and d["subjects"]]
+        bucket = {}
+        for d in others:
+            for s, v in d["subjects"].items():
+                bucket.setdefault(s, []).append(v)
+        peers = {s: round(sum(v) / len(v), 1) for s, v in bucket.items()}
+        subjects = sorted((me or {}).get("subjects") or peers)
+        ctx["vs_json"] = json.dumps({
+            "me": me, "peers": peers, "subjects": subjects,
+            "digests": digests, "cur": cur,
+        }, ensure_ascii=False)
+        ctx["digests"] = digests
+        ctx["cur"] = cur
+        ctx["vs"] = {
+            "n_classes": len(digests),
+            "people": (me or {}).get("people", 0),
+            "n_subjects": len(subjects),
+            "me_name": (me or {}).get("name") or "当前班级",
+            "has_peer": bool(others),
+        }
     return _render(request, tpl, ctx)
 
 
@@ -653,12 +725,78 @@ def api_profile(grade: str = Form(default=""), klass: str = Form(default=""),
     klass = (klass or "").strip()
     if not grade or not klass:
         return RedirectResponse("/setup", status_code=303)
-    os.makedirs(DATA_DIR, exist_ok=True)
-    with open(PROFILE_PATH, "w", encoding="utf-8") as f:
-        json.dump({"grade": grade, "klass": klass, "school": (school or "").strip(),
-                   "teacher": (teacher or "").strip()},
-                  f, ensure_ascii=False, indent=2)
+    cid = classes.current()
+    if cid:
+        classes.update(cid, grade=grade, klass=klass, school=school, teacher=teacher)
+    else:
+        classes.add(grade, klass, school, teacher)
     return RedirectResponse("/setup", status_code=303)
+
+
+def _class_brief(c):
+    """每个班「几名学生 · 几场考试」（直接读那一班的库，不打扰当前班）。"""
+    out = {"people": 0, "exams": 0}
+    p = classes.db_path(c.get("id", ""))
+    if os.path.isfile(p):
+        try:
+            con = sqlite3.connect(p)
+            try:
+                out["people"] = con.execute("SELECT COUNT(*) FROM students").fetchone()[0]
+                out["exams"] = con.execute("SELECT COUNT(*) FROM exams").fetchone()[0]
+            finally:
+                con.close()
+        except Exception:
+            pass
+    return out
+
+
+@app.get("/classes")
+def page_classes(request: Request):
+    """班级列表：切换、新建、删除。"""
+    cur = classes.current()
+    items = []
+    for c in classes.all_classes():
+        b = _class_brief(c)
+        bits = [x for x in (c.get("school"), c.get("teacher")) if x]
+        items.append({
+            "id": c.get("id"),
+            "name": classes.display_name(c),
+            "meta": " · ".join(bits + ["%d 名学生" % b["people"], "%d 场考试" % b["exams"]]),
+        })
+    return _render(request, "classes.html", {
+        "nav": "", "items": items, "cur": cur,
+        "active": classes.get(cur) or {},
+    })
+
+
+@app.post("/api/classes/add")
+def api_class_add(grade: str = Form(default=""), klass: str = Form(default=""),
+                  school: str = Form(default=""), teacher: str = Form(default="")):
+    """新建一个班并切过去（年级班级必填，学校和班主任可空）。"""
+    grade = (grade or "").strip()
+    klass = (klass or "").strip()
+    if not grade or not klass:
+        return RedirectResponse("/classes", status_code=303)
+    cid = classes.add(grade, klass, school, teacher)
+    classes.set_current(cid)
+    return RedirectResponse("/classes", status_code=303)
+
+
+@app.post("/api/classes/switch")
+def api_class_switch(cid: str = Form(default="")):
+    if classes.set_current((cid or "").strip()):
+        return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/classes", status_code=303)
+
+
+@app.post("/api/classes/delete")
+def api_class_delete(cid: str = Form(default="")):
+    """删掉一个班（连它的成绩库和报告一起删）。只剩最后一个班时不让删。"""
+    cid = (cid or "").strip()
+    if not cid or len(classes.all_classes()) <= 1:
+        return RedirectResponse("/classes", status_code=303)
+    classes.remove(cid, drop_files=True)
+    return RedirectResponse("/classes", status_code=303)
 
 
 @app.post("/api/rename-exam")
@@ -951,6 +1089,10 @@ def _run_core(run_src, want_exams):
     klass_line = " ".join(x for x in (prof.get("grade", ""), prof.get("klass", "")) if x).strip()
     if klass_line:
         env["CLASSDASH_KLASS"] = klass_line
+    # 生成必须写进「当前班级」的库，不能落到逻辑层默认的 data/class.db
+    cid = classes.current()
+    if cid:
+        env["CLASSDASH_DB"] = classes.db_path(cid)
     t0 = time.time()
     try:
         proc = subprocess.run(

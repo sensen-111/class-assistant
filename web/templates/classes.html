@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}班级 · 班级小助手{% endblock %}
+
+{% block main %}
+<div class="page-head">
+  <h1>班级</h1>
+  <p>每个班一套独立数据：成绩库、报告、概览各存各的。</p>
+</div>
+
+<div class="card">
+  <h2>我的班级</h2>
+  <div class="class-list">
+    {% for c in items %}
+    <div class="class-row{% if c.id == cur %} on{% endif %}">
+      <div class="class-row-main">
+        <div class="class-row-name">{{ c.name }}{% if c.id == cur %} <span class="ball">当前</span>{% endif %}</div>
+        <div class="class-row-meta">{{ c.meta }}</div>
+      </div>
+      <div class="class-row-acts">
+        {% if c.id != cur %}
+        <form method="post" action="/api/classes/switch">
+          <input type="hidden" name="cid" value="{{ c.id }}">
+          <button class="mini" type="submit">切到这个班</button>
+        </form>
+        {% endif %}
+        {% if items|length > 1 %}
+        <form method="post" action="/api/classes/delete"
+              onsubmit="return confirm('删掉「{{ c.name }}」？这一班的成绩库和报告会一起删掉，不能恢复。')">
+          <input type="hidden" name="cid" value="{{ c.id }}">
+          <button class="mini danger" type="submit">删除</button>
+        </form>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="card">
+  <h2>添加一个班</h2>
+  <form method="post" action="/api/classes/add" class="setup-grid">
+    <label>年级 <input name="grade" placeholder="例如 高二" required></label>
+    <label>班级 <input name="klass" placeholder="例如 3 班" required></label>
+    <label>班主任 <span class="opt">选填</span><input name="teacher" placeholder="王老师"></label>
+    <label>学校 <span class="opt">选填</span><input name="school" placeholder="例如 xx省xx学校"></label>
+    <div class="setup-actions"><button class="btn-main" type="submit">添加</button></div>
+  </form>
+</div>
+{% endblock %}

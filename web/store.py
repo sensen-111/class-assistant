@@ -14,9 +14,24 @@ import sys
 
 _BASE = os.path.dirname(os.path.abspath(__file__))
 
-# 往期成绩的两个缓存目录（都在 web/data/ 下，随 DATA_DIR 一起被 .gitignore 忽略）
-PAST_DIR = os.path.join(_BASE, "data", "past")
-META_DIR = os.path.join(_BASE, "data", "meta")
+def _data_dir():
+    """当前班级的数据目录（一个班一套：库、meta、往期、报告互不干扰）。"""
+    try:
+        import classes as _c
+        cid = _c.current()
+        if cid:
+            return _c.dir_of(cid)
+    except Exception:
+        pass
+    return os.path.join(_BASE, "data")
+
+
+def _past_dir():
+    return os.path.join(_data_dir(), "past")
+
+
+def _meta_dir():
+    return os.path.join(_data_dir(), "meta")
 
 # 契约规定的人话提示：库里没存过这场的各科满分，只能按 100 分制猜
 NO_FULL_WARN = "这场没有满分记录，按 100 分制导出，150 分制的科目可能不准"
@@ -142,6 +157,7 @@ def list_exams(xlsx_path: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 _DB = None
+_DB_CID = None   # 当前 _DB 是哪个班的（切班要重新加载）
 
 
 def _ensure_path():
@@ -160,11 +176,21 @@ def _ensure_path():
 def _db():
     """按文件路径加载逻辑层的 db.py（它不在 web/ 的 sys.path 里）。
 
-    和 _loader() 同一个套路。db.py 的库路径由环境变量 CLASSDASH_DB 决定，
-    在它 import 的那一刻定死，所以这个模块只加载一次、全程复用。
+    db.py 的库路径由环境变量 CLASSDASH_DB 决定，在它 import 的那一刻定死，
+    所以**换了班级必须重新加载一次**：这里按当前班 id 做缓存键。
     """
-    global _DB
-    if _DB is not None:
+    global _DB, _DB_CID
+    cid = ""
+    try:
+        import classes as _c
+        cid = _c.current()
+        if cid:
+            os.environ["CLASSDASH_DB"] = _c.db_path(cid)
+        else:
+            os.environ.pop("CLASSDASH_DB", None)
+    except Exception:
+        _c = None
+    if _DB is not None and _DB_CID == cid:
         return _DB
     path = os.path.join(_ensure_path(), "db.py")
     spec = importlib.util.spec_from_file_location("_classdash_db", path)
@@ -173,6 +199,7 @@ def _db():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     _DB = mod
+    _DB_CID = cid
     return mod
 
 
@@ -182,14 +209,14 @@ def _read_meta_archives():
     存档里直接就是 analysis.json 的 meta（也兼容外面再包一层 {"meta": ...}）。
     坏文件跳过，绝不因为一个坏 json 让往期列表整体失败。
     """
-    if not os.path.isdir(META_DIR):
+    if not os.path.isdir(_meta_dir()):
         return []
     items = []
-    for fn in os.listdir(META_DIR):
+    for fn in os.listdir(_meta_dir()):
         if not fn.lower().endswith(".json"):
             continue
         try:
-            with open(os.path.join(META_DIR, fn), "r", encoding="utf-8") as f:
+            with open(os.path.join(_meta_dir(), fn), "r", encoding="utf-8") as f:
                 data = json.load(f)
         except (OSError, ValueError):
             continue
@@ -251,7 +278,7 @@ def _safe_filename(name: str) -> str:
 
 def past_path(name: str) -> str:
     """这一场导出后的缓存路径（导出与删除共用同一个命名规则）。"""
-    return os.path.join(PAST_DIR, "往期-%s.xlsx" % _safe_filename(name))
+    return os.path.join(_past_dir(), "往期-%s.xlsx" % _safe_filename(name))
 
 
 def export_past(name: str):
@@ -323,7 +350,7 @@ def export_past(name: str):
                 line.append(int(f) if f == int(f) else f)
         ws.append(line)
 
-    os.makedirs(PAST_DIR, exist_ok=True)
+    os.makedirs(_past_dir(), exist_ok=True)
     path = past_path(key)
     wb.save(path)
     return path, (None if fulls else NO_FULL_WARN)
