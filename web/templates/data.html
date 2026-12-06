@@ -1,16 +1,108 @@
 {% extends "base.html" %}
 {% block title %}已有数据 · 班级小助手{% endblock %}
+
+{% macro kn(nodes, subj, zone, trail) -%}
+<ul class="kn-list">
+  {% for n in nodes %}
+  <li class="kn-item">
+    {% if n.c %}
+    <details class="kn-d" open>
+      <summary class="kn-sum">
+        <span class="kn-t">{{ n.t }}</span>
+        <span class="kn-ho">{{ n.c | length }} 项</span>
+        <button type="button" class="mini kn-del" data-subj="{{ subj }}" data-zone="{{ zone }}"
+                data-trail="{{ (trail + [n.t]) | join(' ★ ') }}">删</button>
+      </summary>
+      {{ kn(n.c, subj, zone, trail + [n.t]) }}
+    </details>
+    {% else %}
+    <div class="kn-leaf">
+      <span class="kn-t">{{ n.t }}</span>
+      <button type="button" class="mini kn-del" data-subj="{{ subj }}" data-zone="{{ zone }}"
+              data-trail="{{ (trail + [n.t]) | join(' ★ ') }}">删</button>
+    </div>
+    {% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{%- endmacro %}
+
 {% block main %}
 <div class="page-head">
   <h1>已有数据</h1>
 </div>
 
 <div class="page-tabs">
-  <a class="ptab{% if tab != 'quiz' %} on{% endif %}" href="/data">成绩</a>
+  <a class="ptab{% if tab == 'exam' %} on{% endif %}" href="/data">成绩</a>
   <a class="ptab{% if tab == 'quiz' %} on{% endif %}" href="/data?t=quiz">试题</a>
+  <a class="ptab{% if tab == 'know' %} on{% endif %}" href="/data?t=know">知识点</a>
 </div>
 
-{% if tab == 'quiz' %}
+{% if tab == 'know' %}
+<section class="card">
+  <h2>知识点目录<span class="h2-note">
+    {% if know_count %}{{ know_count }} 个节点 · {{ know_zones | length }} 个年级册{% endif %}
+  </span></h2>
+
+  <div class="kn-head">
+    <p class="hint">按科目 → 年级册 → 章 → 节 存成一棵树。题库里填章节时从这里选，按章找题才不会乱。</p>
+  </div>
+
+  <div class="kn-imp">
+    <h3 class="sub-h">导入一本书的目录
+      <a class="tpl-link" href="/static/知识点模板.xlsx" download>⬇ 先下载模板（.xlsx）</a>
+    </h3>
+    <form id="kform" class="kn-form">
+      <label class="file kn-file">
+        <input type="file" name="file" id="kfile" accept=".xlsx,.xlsm,.json">
+        <span>选择目录文件…</span>
+      </label>
+      <div class="kn-meta">
+        <label>科目<input type="text" name="subject" id="ksubj" placeholder="如 化学"></label>
+        <label>年级<input type="text" name="grade" id="kgrade" placeholder="如 九年级"></label>
+        <label>学期<input type="text" name="term" id="kterm" placeholder="如 上册"></label>
+      </div>
+      <p class="hint">表里已经写了科目/年级/学期的，这里空着就行；空着的那几列会沿用表格里的。</p>
+      <button type="submit" id="kgo">开始导入</button>
+      <p class="small" id="kmsg"></p>
+    </form>
+  </div>
+
+  <div class="kn-add">
+    <h3 class="sub-h">或者手加一条</h3>
+    <form id="kadd" class="kn-add-form">
+      <label>科目<input type="text" id="a-subj" placeholder="化学"></label>
+      <label>年级<input type="text" id="a-grade" placeholder="九年级"></label>
+      <label>学期<input type="text" id="a-term" placeholder="上册"></label>
+      <label class="wide">路径<input type="text" id="a-path" placeholder="第一章 ★ 第一节（用 ★ 分隔层级，也可以只写一级）"></label>
+      <button type="submit" class="mini">加进去</button>
+    </form>
+  </div>
+</section>
+
+<section class="card">
+  <h2>目录树</h2>
+  {% if tree %}
+  {% for subj, zones in tree.items() %}
+  <div class="kn-subj">
+    <h3 class="kn-subj-h">{{ subj }}</h3>
+    {% for zone, nodes in zones.items() %}
+    <div class="kn-zone">
+      <p class="kn-zone-h">{{ zone }}</p>
+      {{ kn(nodes, subj, zone, []) }}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% else %}
+  <div class="empty-state">
+    <p class="es-title">还没有目录</p>
+    <p class="es-text">下载上面那张模板，把一本书的章节目录填进去，导进来就有了。也可以手加几条试试。</p>
+  </div>
+  {% endif %}
+</section>
+
+{% elif tab == 'quiz' %}
 <section class="card">
   <h2>试题库<span class="h2-note">
     {% if qstats.total %}{{ qstats.total }} 道 · {{ qstats.papers }} 份题纲{% endif %}
@@ -37,8 +129,12 @@
       <option value="">全部题型</option>
       {% for k in qstats.by_type %}<option value="{{ k }}"{% if k == qtype %} selected{% endif %}>{{ k }}</option>{% endfor %}
     </select>
+    <select name="chapter">
+      <option value="">全部章节</option>
+      {% for k in chapters %}<option value="{{ k }}"{% if k == chapter %} selected{% endif %}>{{ k }}</option>{% endfor %}
+    </select>
     <button type="submit" class="mini">筛选</button>
-    {% if subj or level or qtype %}<a class="mini-link" href="/data?t=quiz">清掉</a>{% endif %}
+    {% if subj or level or qtype or chapter %}<a class="mini-link" href="/data?t=quiz">清掉</a>{% endif %}
   </form>
 
   <div class="tbl-wrap">
@@ -50,7 +146,7 @@
         {% for r in qrows %}
         <tr data-id="{{ r.id }}">
           <td class="c-idx">{{ loop.index }}</td>
-          <td>{{ r.summary }}{% if r.kl %}<span class="q-kl">{{ r.kl }}</span>{% endif %}</td>
+          <td>{{ r.summary }}{% if r.chapter %}<span class="q-ch">{{ r.chapter }}</span>{% endif %}{% if r.kl %}<span class="q-kl">{{ r.kl }}</span>{% endif %}</td>
           <td class="c-tag">{{ r.subject or '—' }}</td>
           <td class="c-tag"><span class="lv lv-{{ r.level }}">{{ r.level }}</span></td>
           <td class="c-tag">{{ r.qtype or '—' }}</td>
@@ -61,13 +157,13 @@
       </tbody>
     </table>
   </div>
-  {% if not qrows and (subj or level or qtype) %}
+  {% if not qrows and (subj or level or qtype or chapter) %}
   <p class="small">这个条件下没有题。<a href="/data?t=quiz">清掉筛选</a></p>
   {% endif %}
   {% else %}
   <div class="empty-state">
     <p class="es-title">题库还是空的</p>
-    <p class="es-text">去「<a href="/import?t=quiz">导入数据 → 试题</a>」传一份题纲 JSON，就进来了。</p>
+    <p class="es-text">去「<a href="/import?t=quiz">导入数据 → 试题</a>」传一份题纲 JSON 或 Excel，就进来了。</p>
   </div>
   {% endif %}
 </section>
@@ -93,8 +189,11 @@
 </section>
 {% endif %}
 {% endblock %}
+
 {% block script %}
-{% if tab == 'quiz' %}
+{% if tab == 'know' %}
+<script src="/static/js/knowledge.js?v={{ ver }}"></script>
+{% elif tab == 'quiz' %}
 <script src="/static/js/quiz.js?v={{ ver }}"></script>
 {% else %}
 <script src="/static/js/data.js?v={{ ver }}"></script>

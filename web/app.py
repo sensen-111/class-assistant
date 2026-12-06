@@ -36,6 +36,7 @@ from store import (_db, check_same_name, delete_exam, delete_past_cache,
 from validate import check_file
 import bank
 import classes
+import knowledge
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 
@@ -547,13 +548,17 @@ def _bank_path():
 
 
 @app.get("/data")
-def page_data(request: Request, t: str = "exam", subj: str = "", level: str = "", qtype: str = ""):
+def page_data(request: Request, t: str = "exam", subj: str = "", level: str = "",
+              qtype: str = "", chapter: str = ""):
     try:
         exams = history_exams()
     except Exception:
         exams = []
+    kb = knowledge.load()
     qb = bank.load_bank(_bank_path())
     shown = bank.pick(qb, subject=subj, level=level, qtype=qtype)
+    if chapter:
+        shown = [q for q in shown if (q.get("chapter") or "").strip() == chapter]
     st = bank.stats(qb)
     rows = [{
         "id": q.get("id"),
@@ -564,19 +569,26 @@ def page_data(request: Request, t: str = "exam", subj: str = "", level: str = ""
         "score": q.get("score") or 0,
         "paper": q.get("paper") or "",
         "created": q.get("created") or "",
+        "chapter": q.get("chapter") or "",
         "kl": "、".join(q.get("knowledge") or []),
     } for q in shown]
+    tab = "know" if t == "know" else ("quiz" if t == "quiz" else "exam")
     return _render(request, "data.html", {
         "nav": "data",
-        "tab": "quiz" if t == "quiz" else "exam",
+        "tab": tab,
         "exams": exams,
         "qstats": st,
         "qrows": rows,
         "subj": subj,
         "level": level,
         "qtype": qtype,
+        "chapter": chapter,
         "levels": bank.LEVELS,
         "qtypes": bank.QTYPES,
+        "tree": kb,
+        "know_count": knowledge.count(kb),
+        "know_zones": knowledge.zones_of(kb),
+        "chapters": knowledge.chapter_names(kb, subj or None),
     })
 
 
@@ -1656,6 +1668,84 @@ async def api_questions_delete(request: Request):
     if not bank.delete_question(_bank_path(), qid):
         return JSONResponse({"ok": False, "error": "题库里没有这一道（可能已经删了）"}, status_code=404)
     return JSONResponse({"ok": True})
+
+
+@app.post("/api/knowledge/import")
+async def api_knowledge_import(request: Request, file: UploadFile = File(...),
+                               subject: str = Form(""), grade: str = Form(""),
+                               term: str = Form("")):
+    name = os.path.basename(file.filename or "knowledge.xlsx")
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in (".xlsx", ".xlsm", ".json"):
+        return JSONResponse({"ok": False, "error": "只认 .xlsx / .xlsm / .json 三种文件。"},
+                            status_code=400)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dst_dir = os.path.join(UPLOAD_DIR, "k-" + stamp)
+    os.makedirs(dst_dir, exist_ok=True)
+    dst = os.path.join(dst_dir, name)
+    with open(dst, "wb") as f:
+        shutil.copyfileobj(file.file, f)
+    try:
+        rows = knowledge.load_any(dst)
+        tree, used = knowledge.rows_to_tree(
+            rows,
+            {"subject": (subject or "").strip(),
+             "grade": (grade or "").strip(),
+             "term": (term or "").strip()},
+        )
+    except SystemExit as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "读不动这个文件：%s" % e}, status_code=500)
+    old = knowledge.load()
+    merged = knowledge.merge_tree(old, tree)
+    knowledge.save(merged)
+    return JSONResponse({"ok": True, "used": used, "total": knowledge.count(merged)})
+
+
+@app.post("/api/knowledge/add")
+async def api_knowledge_add(request: Request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是 JSON"}, status_code=400)
+    parts = body.get("path") or []
+    if isinstance(parts, str):
+        parts = [parts]
+    parts = [str(p).strip() for p in parts if str(p).strip()]
+    if not parts:
+        return JSONResponse({"ok": False, "error": "章节名不能空着。"}, status_code=400)
+    d = knowledge.load()
+    try:
+        knowledge.add_path(d, body.get("subject"), body.get("grade"), body.get("term"), parts)
+    except SystemExit as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    knowledge.save(d)
+    return JSONResponse({"ok": True, "total": knowledge.count(d)})
+
+
+@app.post("/api/knowledge/delete")
+async def api_knowledge_delete(request: Request):
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是 JSON"}, status_code=400)
+    trail = body.get("trail") or []
+    if isinstance(trail, str):
+        trail = [x for x in trail.split(" / ") if x]
+    d = knowledge.load()
+    ok = knowledge.remove_path(d, str(body.get("subject") or ""),
+                               str(body.get("zone") or ""), list(trail))
+    if not ok:
+        return JSONResponse({"ok": False, "error": "没找到这个节点，可能已经删过了。"},
+                            status_code=404)
+    knowledge.prune(d)
+    knowledge.save(d)
+    return JSONResponse({"ok": True, "total": knowledge.count(d)})
 
 
 def _open_browser():
