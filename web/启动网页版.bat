@@ -1,60 +1,65 @@
 @echo off
-chcp 65001 >nul
-set PYTHONIOENCODING=utf-8
+setlocal
 cd /d "%~dp0"
 
 echo ==========================================
-echo   ç­çº§å°åŠ©æ‰‹ Â· ç½‘é¡µç‰ˆ
+echo   °à¼¶Ð¡ÖúÊÖ ¡¤ ÍøÒ³°æ
 echo ==========================================
 echo.
 
-rem ---- 1. æœ‰æ²¡æœ‰ python ----
 where python >nul 2>nul
 if errorlevel 1 goto NOPYTHON
 
-rem ---- 2. ä¾èµ–é½ä¸é½ ----
 python -c "import fastapi, uvicorn, jinja2, multipart" >nul 2>nul
 if errorlevel 1 goto INSTALL
 
 goto RUN
 
 :NOPYTHON
-echo [é”™è¯¯] æ²¡æ‰¾åˆ° pythonã€‚
+echo [´íÎó] Ã»ÕÒµ½ python¡£
 echo.
-echo è¯·å…ˆè£… Python 3.11 æˆ–æ›´é«˜ç‰ˆæœ¬ï¼Œå®‰è£…æ—¶åŠ¡å¿…å‹¾é€‰
-echo    "Add python.exe to PATH"
-echo è£…å¥½å¹¶é‡å¯å‘½ä»¤è¡ŒåŽï¼Œå†åŒå‡»æœ¬æ–‡ä»¶ã€‚
+echo ÇëÏÈ×° Python 3.11 »ò¸ü¸ß°æ±¾£¬°²×°Ê±Îñ±Ø¹´Ñ¡£º
+echo     "Add python.exe to PATH"
+echo ×°ºÃ²¢ÖØ¿ªÃüÁîÐÐºóÔÙË«»÷±¾ÎÄ¼þ¡£
 echo.
 pause
 exit /b 1
 
 :INSTALL
-echo [æç¤º] ç¼ºå°‘è¿è¡Œä¾èµ–ï¼Œæ­£åœ¨è‡ªåŠ¨å®‰è£…ï¼ˆéœ€è¦è”ç½‘ï¼Œçº¦ 1-2 åˆ†é’Ÿï¼‰â€¦â€¦
+echo [ÌáÊ¾] È±ÉÙÔËÐÐÒÀÀµ£¬ÕýÔÚ×Ô¶¯°²×°£¬ÐèÒªÁªÍø£¬´óÔ¼ 1 µ½ 2 ·ÖÖÓ¡£
 echo.
 python -m pip install -r requirements.txt
-if errorlevel 1 (
-  echo.
-  echo [é”™è¯¯] ä¾èµ–å®‰è£…å¤±è´¥ã€‚è¯·è”ç½‘åŽæ‰‹åŠ¨è¿è¡Œï¼š
-  echo     python -m pip install -r requirements.txt
-  echo å†åŒå‡»æœ¬æ–‡ä»¶ã€‚
-  echo.
-  pause
-  exit /b 1
-)
+if errorlevel 1 goto INSTALLFAIL
 echo.
-echo [å®Œæˆ] ä¾èµ–è£…å¥½äº†ï¼Œç»§ç»­å¯åŠ¨ã€‚
+echo [Íê³É] ÒÀÀµ×°ºÃÁË£¬¼ÌÐøÆô¶¯¡£
+echo.
+goto RUN
+
+:INSTALLFAIL
+echo.
+echo [´íÎó] ÒÀÀµ°²×°Ê§°Ü¡£ÇëÁªÍøºóÊÖ¶¯ÔËÐÐ£º
+echo     python -m pip install -r requirements.txt
+echo ÔÙË«»÷±¾ÎÄ¼þ¡£
+echo.
+pause
+exit /b 1
 
 :RUN
 echo.
-echo æ­£åœ¨å¯åŠ¨â€¦â€¦æµè§ˆå™¨ä¼šè‡ªåŠ¨æ‰“å¼€ http://127.0.0.1:8000
-echo å¦‚æžœæ²¡è‡ªåŠ¨æ‰“å¼€ï¼Œæ‰‹åŠ¨åœ¨æµè§ˆå™¨è¾“å…¥è¿™ä¸ªåœ°å€ã€‚
-echo å…³æŽ‰è¿™ä¸ªé»‘çª—å£ = å…³æŽ‰ç½‘é¡µæœåŠ¡ã€‚
+echo ÕýÔÚÆô¶¯£¬ä¯ÀÀÆ÷»á×Ô¶¯´ò¿ª http://127.0.0.1:8000
+echo Èç¹ûÃ»×Ô¶¯´ò¿ª£¬ÊÖ¶¯ÔÚä¯ÀÀÆ÷ÊäÈëÕâ¸öµØÖ·¡£
+echo ¹ØµôÕâ¸ö´°¿Ú¾ÍÊÇ¹ØµôÍøÒ³·þÎñ¡£
 echo.
 python app.py
-if errorlevel 1 (
-  echo.
-  echo [é”™è¯¯] ç¨‹åºé€€å‡ºäº†ï¼Œé”™è¯¯ä¿¡æ¯è§ä¸Šé¢ã€‚
-  echo æŠŠä¸Šé¢çš„çº¢å­—æˆªå›¾å‘ç»™å°åŠ©æ‰‹ã€‚
-  echo.
-)
+if errorlevel 1 goto RUNFAIL
+goto RUNEND
+
+:RUNFAIL
+echo.
+echo [´íÎó] ³ÌÐòÍË³öÁË£¬´íÎóÐÅÏ¢¼ûÉÏÃæ¡£
+echo ×î³£¼ûµÄÔ­ÒòÊÇ 8000 ¶Ë¿ÚÒÑ±»Õ¼ÓÃ£¬ÏÈ¹Øµô±ðµÄ °à¼¶Ð¡ÖúÊÖ ºÚ´°¿ÚÔÙÊÔ¡£
+echo »¹²»ÐÐ¾Í°ÑÉÏÃæµÄºì×Ö½ØÍ¼·¢¸øÐ¡ÖúÊÖ¡£
+echo.
+
+:RUNEND
 pause

@@ -1276,10 +1276,10 @@ def _open_browser():
 if __name__ == "__main__":
     import uvicorn
 
-    print("=" * 46)
-    print(" 班级小助手 · 网页版已启动")
-    print(" 请在浏览器打开： http://127.0.0.1:8000")
-    print(" 关掉这个窗口 = 关掉服务")
-    print("=" * 46)
+    print("=" * 46, flush=True)
+    print(" 班级小助手 · 网页版已启动", flush=True)
+    print(" 请在浏览器打开： http://127.0.0.1:8000", flush=True)
+    print(" 关掉这个窗口 = 关掉服务", flush=True)
+    print("=" * 46, flush=True)
     threading.Thread(target=_open_browser, daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")
