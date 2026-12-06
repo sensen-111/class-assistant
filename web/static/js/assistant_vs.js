@@ -82,7 +82,7 @@
         markLine: {
           silent: true, symbol: 'none',
           lineStyle: { color: '#e58f8f', type: 'dashed' },
-          label: { formatter: '各班平均 {c}', color: '#b4494a', fontSize: 11, position: 'insideStartTop' },
+          label: { show: false },
           data: [{ type: 'average' }]
         }
       }]
