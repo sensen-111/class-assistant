@@ -124,6 +124,55 @@
     });
   }
 
+  // ---------------- 导入页：手动录一道 ----------------
+  var newBtn = qs('#qnew');
+  if (newBtn) {
+    var newStatus = qs('#qnewStatus');
+    var lines = function (s) {
+      return s.split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+    };
+    newBtn.addEventListener('click', function () {
+      var stem = qs('#nStem').value.trim();
+      var opts = lines(qs('#nOptions').value);
+      if (!stem && !opts.length) {
+        newStatus.textContent = '题干是空的 —— 至少写一句。';
+        return;
+      }
+      newBtn.disabled = true;
+      newStatus.textContent = '正在存…';
+      fetch('/api/questions/new', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          qtype: qs('#nType').value,
+          level: qs('#nLevel').value,
+          score: qs('#nScore').value,
+          subject: qs('#nSubject').value.trim(),
+          chapter: qs('#nChapter').value.trim(),
+          stem: stem,
+          options: opts,
+          subs: lines(qs('#nSubs').value),
+          answer: qs('#nAnswer').value.trim(),
+          analysis: lines(qs('#nAnalysis').value),
+          knowledge: qs('#nKnowledge').value.split(/[、,，]/).map(function (x) { return x.trim(); }).filter(Boolean)
+        })
+      }).then(function (r) { return r.json(); }).then(function (d) {
+        newBtn.disabled = false;
+        if (!d.ok) {
+          newStatus.textContent = '✗ ' + (d.error || '存不了这道题');
+          return;
+        }
+        newStatus.innerHTML = '✓ 存进去了（题库现在 ' + d.total
+          + ' 道）。<a href="/data?t=quiz">去题库看 →</a>';
+        ['#nStem', '#nOptions', '#nSubs', '#nAnswer', '#nAnalysis', '#nKnowledge', '#nScore']
+          .forEach(function (s) { qs(s).value = ''; });
+      }).catch(function (err) {
+        newBtn.disabled = false;
+        newStatus.textContent = '✗ 网络或服务出了问题：' + err;
+      });
+    });
+  }
+
   // ---------------- 已有数据页：删题 ----------------
   qsa('.q-del').forEach(function (btn) {
     btn.addEventListener('click', function () {

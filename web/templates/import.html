@@ -12,14 +12,16 @@
 
 {% if tab == 'quiz' %}
 <section class="card">
-  <h2>导入试题</h2>
+  <h2>导入试题<span class="h2-note">
+    <a class="tpl-link" href="/static/题库模板.xlsx" download>⬇ 下载题库模板（.xlsx）</a>
+  </span></h2>
   <p class="hint">
-    一份 <b>.json</b> 题纲 = 一次加练，导进来就拆成一道道题。旧格式也能导，
-    缺的科目 / 年级这里补上就行。
+    两种都行：<b>.xlsx</b> 是一行一道题的模板（推荐的批量方式），<b>.json</b> 是老的题纲格式。
+    导进来就拆成一道道题，缺的科目 / 年级这里补上。
   </p>
   <form id="qform">
     <label class="file">
-      <input type="file" id="qfile" accept=".json" required>
+      <input type="file" id="qfile" accept=".json,.xlsx,.xlsm" required>
       <span id="qpicked">选择题纲文件…</span>
     </label>
     <div class="q-meta">
@@ -31,6 +33,42 @@
     <button type="submit" id="qsubmit">读一下</button>
     <p class="small" id="qstatus"></p>
   </form>
+</section>
+
+<section class="card">
+  <h2>或者一题一题填<span class="h2-note">改作业遇到好题，顺手存一道</span></h2>
+  <p class="hint">只录一道时用这个，不用开 Excel。题干里要换行就按 Enter。</p>
+  <div class="q-one">
+    <div class="q-one-row">
+      <label><b>题型</b>
+        <select id="nType">{% for x in qtypes %}<option value="{{ x }}">{{ x }}</option>{% endfor %}</select>
+      </label>
+      <label><b>难度</b>
+        <select id="nLevel">{% for x in levels %}<option value="{{ x }}">{{ x }}</option>{% endfor %}</select>
+      </label>
+      <label><b>分值</b><input id="nScore" type="number" min="0" step="0.5" placeholder="10"></label>
+      <label><b>科目</b><input id="nSubject" placeholder="如 化学"></label>
+      <label><b>章节</b><input id="nChapter" placeholder="可不填"></label>
+    </div>
+    <label class="q-one-wide"><b>题干</b>
+      <textarea id="nStem" rows="3" placeholder="题目正文；选择题的共用材料写这儿"></textarea>
+    </label>
+    <label class="q-one-wide"><b>选项</b>
+      <textarea id="nOptions" rows="2" placeholder="选择题才填，一行一个：A. … / B. …"></textarea>
+    </label>
+    <label class="q-one-wide"><b>小问</b>
+      <textarea id="nSubs" rows="2" placeholder="大题套小题时填，一行一个（1）…（2）…"></textarea>
+    </label>
+    <div class="q-one-row">
+      <label class="q-one-wide"><b>答案</b><textarea id="nAnswer" rows="2"></textarea></label>
+      <label class="q-one-wide"><b>解析</b><textarea id="nAnalysis" rows="2"></textarea></label>
+    </div>
+    <label class="q-one-wide"><b>知识点</b>
+      <input id="nKnowledge" placeholder="用顿号分隔，如 化学式、相对分子质量">
+    </label>
+    <button type="button" id="qnew">存进题库</button>
+    <p class="small" id="qnewStatus"></p>
+  </div>
 </section>
 
 <section class="card" id="qbox" hidden>

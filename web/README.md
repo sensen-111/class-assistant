@@ -116,7 +116,8 @@ web/
     js/data.js         已有数据页交互（勾选 / 排序 / 删除 / 生成）
     js/overview.js     仪表盘图表 + 排名榜 + 课表
     js/students.js     学生画像
-    js/quiz.js         试题：解析预览 + 难度选择 + 删除
+    js/quiz.js         试题：解析预览 + 难度选择 + 手动录一道 + 删除
+    题库模板.xlsx       题库模板（一行一题，带题型/难度下拉和填法说明）
     js/print.js        打印页图表 + 总表
     echarts.min.js     ECharts 5.5.1 本地副本（不引 CDN）
     成绩表模板.xlsx     标准表头示例

@@ -13,6 +13,7 @@
 import io
 import json
 import os
+import re
 import time
 
 QTYPES = ["选择题", "填空题", "计算题", "实验题", "简答/论述", "其他"]
@@ -114,6 +115,129 @@ def load_paper(path):
     }
 
 
+def _cell(v):
+    if v is None:
+        return ""
+    if isinstance(v, float) and v == int(v):
+        return str(int(v))
+    return str(v).strip()
+
+
+def _lines(v):
+    t = _cell(v).replace("\r\n", "\n").replace("\r", "\n")
+    return [x.strip() for x in t.split("\n") if x.strip()]
+
+
+def _opts(v):
+    t = _cell(v).replace("\n", "|")
+    return [x.strip() for x in re.split(r"[|｜]", t) if x.strip()]
+
+
+def _tags(v):
+    return [x.strip() for x in re.split(r"[、,，;；/]", _cell(v)) if x.strip()]
+
+
+def load_paper_xlsx(path):
+    """读 Excel 题库模板（一行一道题）。多行单元格用换行分段，选项用 | 隔开。"""
+    try:
+        from openpyxl import load_workbook
+    except ImportError:
+        raise SystemExit("这台机器没装 openpyxl，读不了 xlsx。改用 .json 题纲，或者先 pip install openpyxl。")
+    try:
+        wb = load_workbook(path, read_only=True, data_only=True)
+    except Exception as e:
+        raise SystemExit("打不开这个 xlsx：%s" % e)
+    ws = wb[wb.sheetnames[0]]
+    rows = [list(r) for r in ws.iter_rows(values_only=True)]
+    wb.close()
+
+    hi, head = None, []
+    for i, r in enumerate(rows[:12]):
+        cells = [_cell(c) for c in r]
+        if "题干" in cells:
+            hi, head = i, cells
+            break
+    if hi is None:
+        raise SystemExit("没找到表头 —— 第一行（或前几行）里要有一列叫「题干」。"
+                         "下载「题库模板.xlsx」照着填最稳。")
+    idx = {name: j for j, name in enumerate(head) if name}
+
+    def get(r, name, default=""):
+        j = idx.get(name)
+        if j is None:
+            return default
+        return r[j] if j < len(r) else default
+
+    out = []
+    for r in rows[hi + 1:]:
+        if not any(_cell(c) for c in r):
+            continue
+        stem = _lines(get(r, "题干"))
+        opts = _opts(get(r, "选项"))
+        if not stem and not opts:
+            continue
+        raw = {
+            "编号": _cell(get(r, "编号")) or (len(out) + 1),
+            "分值": _cell(get(r, "分值")),
+            "标签": _cell(get(r, "标签")),
+            "题干": stem,
+            "选项": opts,
+            "小问": _lines(get(r, "小问")),
+            "题型": _cell(get(r, "题型")),
+            "难度": _cell(get(r, "难度")),
+            "科目": _cell(get(r, "科目")),
+            "年级": _cell(get(r, "年级")),
+            "学期": _cell(get(r, "学期")),
+            "章节": _cell(get(r, "章节")),
+            "知识点": _tags(get(r, "知识点")),
+            "来源": _cell(get(r, "来源")),
+            "答案": _cell(get(r, "答案")),
+            "解析": _lines(get(r, "解析")),
+            "验算": _cell(get(r, "验算")),
+        }
+        out.append(normalize(raw, {}, len(out)))
+    if not out:
+        raise SystemExit("表里没有题 —— 表头下面至少填一行「题干」。")
+    return {
+        "title": os.path.splitext(os.path.basename(path))[0],
+        "subtitle": "",
+        "tip": "",
+        "pitfalls": [],
+        "subject": "",
+        "grade": "",
+        "questions": out,
+    }
+
+
+def load_paper_any(src):
+    if src.lower().endswith((".xlsx", ".xlsm")):
+        return load_paper_xlsx(src)
+    return load_paper(src)
+
+
+def add_one(bank_file, raw):
+    """网页上手动录一道题（前端传英文 key，这里翻成中文再走同一条规范化）。"""
+    zh = {
+        "qtype": "题型", "level": "难度", "score": "分值", "subject": "科目",
+        "grade": "年级", "term": "学期", "chapter": "章节", "stem": "题干",
+        "options": "选项", "subs": "小问", "answer": "答案", "analysis": "解析",
+        "knowledge": "知识点", "source": "来源", "tag": "标签", "blank": "留白",
+    }
+    merged = {}
+    for k, v in (raw or {}).items():
+        merged[zh.get(k, k)] = v
+    q = normalize(merged, {}, 0)
+    if not q["stem"] and not q["options"] and not q["tag"]:
+        raise SystemExit("题干是空的 —— 至少写一句。")
+    bank = load_bank(bank_file)
+    q["id"] = "q%04d" % (len(bank["questions"]) + 1)
+    q["paper"] = "手动录入"
+    q["created"] = time.strftime("%Y-%m-%d %H:%M")
+    bank["questions"].append(q)
+    save_bank(bank_file, bank)
+    return {"id": q["id"], "total": len(bank["questions"])}
+
+
 def summary(q, limit=64):
     """列表里显示的一句话摘要。"""
     for s in (q.get("tag") or "",
@@ -156,7 +280,7 @@ def save_bank(path, bank):
 
 def import_paper(src, bank_file, levels=None, override=None):
     """把一份题纲收进题库。levels 按题序给难度；override 统一指定科目/年级/学期/章节。"""
-    paper = load_paper(src)
+    paper = load_paper_any(src)
     over = {k: _txt(v) for k, v in (override or {}).items()}
     levels = levels or []
     bank = load_bank(bank_file)

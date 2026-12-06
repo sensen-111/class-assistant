@@ -781,3 +781,20 @@ button.mini.danger:hover:not(:disabled) {
 #qsubmit { margin-top: 6px; }
 
 #qform .file { display: block; width: 100%; box-sizing: border-box; }
+
+/* 手动录一题 */
+.q-one { display: block; }
+.q-one-row { display: flex; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 10px; }
+.q-one-row > label { flex: 1 1 150px; }
+.q-one-wide { display: block; flex: 1 1 240px; margin-bottom: 10px; }
+.q-one label > b { display: block; margin-bottom: 5px; font-size: 12.5px; font-weight: 600; color: #3c4a63; }
+.q-one input, .q-one select, .q-one textarea {
+  width: 100%; box-sizing: border-box; padding: 9px 11px; font: inherit; font-size: 13.5px;
+  color: var(--ink, #1c2430); background: #fff;
+  border: 1px solid var(--line, #e3e9f2); border-radius: 9px;
+}
+.q-one textarea { resize: vertical; line-height: 1.5; }
+.q-one input:focus, .q-one select:focus, .q-one textarea:focus {
+  outline: none; border-color: #a9c1e0; box-shadow: 0 0 0 3px rgba(169, 193, 224, .18);
+}
+#qnew { margin-top: 6px; }

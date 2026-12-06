@@ -1557,8 +1557,8 @@ async def api_questions_preview(file: UploadFile = File(...)):
     if not file.filename:
         return JSONResponse({"ok": False, "error": "没收到文件"}, status_code=400)
     name = os.path.basename(file.filename)
-    if not name.lower().endswith(".json"):
-        return JSONResponse({"ok": False, "error": "题纲是 .json 文件，别的格式还读不了。"},
+    if not name.lower().endswith((".json", ".xlsx", ".xlsm")):
+        return JSONResponse({"ok": False, "error": "题纲支持 .json 或 .xlsx（题库模板）。"},
                             status_code=400)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     dst_dir = os.path.join(UPLOAD_DIR, "q-" + stamp)
@@ -1567,7 +1567,7 @@ async def api_questions_preview(file: UploadFile = File(...)):
     try:
         with open(dst, "wb") as f:
             f.write(await file.read())
-        paper = bank.load_paper(dst)
+        paper = bank.load_paper_any(dst)
     except SystemExit as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:
@@ -1623,6 +1623,24 @@ async def api_questions_save(request: Request):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
     except Exception as e:
         return JSONResponse({"ok": False, "error": "入库时出错：%s" % e}, status_code=500)
+    return JSONResponse({"ok": True, **r})
+
+
+@app.post("/api/questions/new")
+async def api_questions_new(request: Request):
+    """网页上手动录一道题。"""
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return JSONResponse({"ok": False, "error": "请求体不是 JSON"}, status_code=400)
+    try:
+        r = bank.add_one(_bank_path(), body)
+    except SystemExit as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": "存这道题时出错：%s" % e}, status_code=500)
     return JSONResponse({"ok": True, **r})
 
 
