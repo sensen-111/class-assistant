@@ -1,160 +1,185 @@
-/* 成绩分析：各科水平 + 分数分布 + 及格率 + 本场进退步名单 */
+/* 小助手 · 成绩分析页：只用 analysis.json，不重算 */
 (function () {
-  var box = document.getElementById('asData');
-  if (!box) return;
-  var A = JSON.parse(box.textContent || '{}');
-  if (!A.meta) return;
+  var raw = document.getElementById('asData');
+  if (!raw) return;
+  var A;
+  try { A = JSON.parse(raw.textContent || 'null'); } catch (e) { return; }
+  if (!A || !A.students) return;
 
   var meta = A.meta || {};
   var exams = meta.考试 || [];
-  var last = exams[exams.length - 1] || '';
-  var st = (A.exam_stats || {})[last] || {};
-  var subj = st.科目 || {};
-  var names = Object.keys(subj);
+  var last = exams.length ? exams[exams.length - 1] : '';
+  var trend = A.trend || [];
+  var PALETTE = ['#4a6cf7', '#f2994a', '#27ae60', '#9b51e0', '#eb5757', '#2d9cdb', '#f2c94c', '#6fcf97'];
 
-  var which = document.getElementById('whichExam');
-  if (which) which.textContent = '最后一场 · ' + last;
-
-  function chart(dom, opt) {
+  function initChart(id) {
+    var dom = document.getElementById(id);
+    if (!dom || !window.echarts) return null;
     var c = echarts.init(dom, null, { renderer: 'svg' });
-    c.setOption(opt);
+    window.addEventListener('resize', function () { c.resize(); });
     return c;
   }
 
-  var BLUE = '#4a6cf7';
-  var DEEP = '#1b3a5c';
-  var GREY = '#8a97ad';
-
-  // 各科平均分 + 及格率
-  if (names.length) {
-    var avgs = names.map(function (n) { return subj[n].平均分; });
-    var rates = names.map(function (n) { return subj[n].及格率; });
-    var fulls = names.map(function (n) { return subj[n].满分; });
-    chart(document.getElementById('cSubj'), {
-      animation: false,
-      grid: { left: 52, right: 56, top: 28, bottom: 34 },
-      tooltip: {
-        trigger: 'axis',
-        formatter: function (ps) {
-          var i = ps[0].dataIndex;
-          return names[i] + '<br/>平均 ' + avgs[i] + ' 分（满分 ' + fulls[i] + '）<br/>及格率 ' + rates[i] + '%';
-        }
-      },
-      legend: { data: ['平均分', '及格率'], right: 0, top: 0, textStyle: { color: GREY, fontSize: 11 } },
-      xAxis: {
-        type: 'category', data: names, axisTick: { show: false },
-        axisLine: { lineStyle: { color: '#e3e9f2' } },
-        axisLabel: { color: GREY, fontSize: 11 }
-      },
-      yAxis: [
-        { type: 'value', name: '分', nameTextStyle: { color: GREY, fontSize: 10 }, splitLine: { lineStyle: { color: '#eef2f8' } }, axisLabel: { color: GREY, fontSize: 10 } },
-        { type: 'value', name: '%', max: 100, nameTextStyle: { color: GREY, fontSize: 10 }, splitLine: { show: false }, axisLabel: { color: GREY, fontSize: 10 } }
-      ],
-      series: [
-        {
-          name: '平均分', type: 'bar', barWidth: '46%', data: avgs,
-          itemStyle: { color: '#8fb3e8', borderRadius: [4, 4, 0, 0] },
-          label: { show: true, position: 'top', color: DEEP, fontSize: 11 }
-        },
-        {
-          name: '及格率', type: 'line', yAxisIndex: 1, data: rates, smooth: true,
-          symbol: 'circle', symbolSize: 6, itemStyle: { color: BLUE },
-          lineStyle: { width: 2 }
-        }
-      ]
+  /* ---- 各科趋势：每科一条线，看谁在爬谁在掉 ---- */
+  (function drawTrend() {
+    var c = initChart('cTrend');
+    if (!c) return;
+    var subs = meta.科目 || [];
+    var series = subs.map(function (s, i) {
+      return {
+        name: s,
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        lineStyle: { width: 2, color: PALETTE[i % PALETTE.length] },
+        itemStyle: { color: PALETTE[i % PALETTE.length] },
+        data: trend.map(function (t) {
+          var v = (t.各科 || {})[s];
+          return v == null ? null : Math.round(v * 10) / 10;
+        })
+      };
     });
-  }
-
-  // 分数分布
-  var dist = A.dist || [];
-  if (dist.length) {
-    chart(document.getElementById('cDist'), {
+    c.setOption({
       animation: false,
-      grid: { left: 46, right: 18, top: 20, bottom: 34 },
-      tooltip: { trigger: 'axis', formatter: '{b} 分段<br/>{c} 人' },
+      color: PALETTE,
+      grid: { left: 46, right: 120, top: 24, bottom: 30 },
+      legend: { top: 0, right: 0, orient: 'vertical', textStyle: { fontSize: 11, color: '#7c8a9e' } },
+      tooltip: { trigger: 'axis' },
       xAxis: {
-        type: 'category', data: dist.map(function (d) { return d.区间; }),
-        axisTick: { show: false }, axisLine: { lineStyle: { color: '#e3e9f2' } },
-        axisLabel: { color: GREY, fontSize: 10, interval: 0, rotate: 32 }
+        type: 'category',
+        data: exams,
+        axisLine: { lineStyle: { color: '#e6ecf5' } },
+        axisLabel: { color: '#8a97ad', fontSize: 11, interval: 0 }
       },
-      yAxis: { type: 'value', splitLine: { lineStyle: { color: '#eef2f8' } }, axisLabel: { color: GREY, fontSize: 10 } },
-      series: [{
-        type: 'bar', data: dist.map(function (d) { return d.人数; }),
-        barWidth: '62%', itemStyle: { color: '#9fbce8', borderRadius: [3, 3, 0, 0] },
-        label: { show: true, position: 'top', color: DEEP, fontSize: 10 }
-      }]
-    });
-  }
-
-  // 各科及格率横排
-  if (names.length) {
-    chart(document.getElementById('cPass'), {
-      animation: false,
-      grid: { left: 46, right: 46, top: 14, bottom: 22 },
-      tooltip: { trigger: 'axis', formatter: function (p) { return p[0].name + ' 及格率 ' + p[0].value + '%'; } },
-      xAxis: { type: 'value', max: 100, splitLine: { lineStyle: { color: '#eef2f8' } }, axisLabel: { color: GREY, fontSize: 10 } },
       yAxis: {
-        type: 'category', data: names.slice().reverse(), axisTick: { show: false },
-        axisLine: { lineStyle: { color: '#e3e9f2' } }, axisLabel: { color: GREY, fontSize: 11 }
+        type: 'value',
+        scale: true,
+        name: '分',
+        nameTextStyle: { color: '#a9b4c6', fontSize: 11 },
+        axisLabel: { color: '#8a97ad', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#f0f4fa' } }
+      },
+      series: series
+    });
+  })();
+
+  /* ---- 分数分布 ---- */
+  (function drawDist() {
+    var c = initChart('cDist');
+    if (!c) return;
+    var d = A.dist || [];
+    c.setOption({
+      animation: false,
+      grid: { left: 40, right: 12, top: 20, bottom: 44 },
+      tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+      xAxis: {
+        type: 'category',
+        data: d.map(function (x) { return x.区间; }),
+        axisLine: { lineStyle: { color: '#e6ecf5' } },
+        axisLabel: { color: '#8a97ad', fontSize: 10, rotate: 35, interval: 0 }
+      },
+      yAxis: {
+        type: 'value',
+        minInterval: 1,
+        axisLabel: { color: '#8a97ad', fontSize: 11 },
+        splitLine: { lineStyle: { color: '#f0f4fa' } }
       },
       series: [{
-        type: 'bar', barWidth: '52%',
-        data: names.slice().reverse().map(function (n) {
-          var v = subj[n].及格率;
-          return { value: v, itemStyle: { color: v < 60 ? '#f0a8a8' : '#8fb3e8', borderRadius: [0, 4, 4, 0] } };
-        }),
-        label: { show: true, position: 'right', formatter: '{c}%', color: DEEP, fontSize: 11 }
+        type: 'bar',
+        data: d.map(function (x) { return x.人数; }),
+        barWidth: '58%',
+        itemStyle: { color: '#8fb3e8', borderRadius: [3, 3, 0, 0] },
+        label: { show: true, position: 'top', color: '#7c8a9e', fontSize: 11 }
       }]
     });
-  }
+  })();
 
-  // 进步 / 退步名单
-  function fillList(el, rows, dir) {
-    if (!el) return;
-    var list = (rows || []).slice(0, 6);
-    if (!list.length) {
-      el.innerHTML = '<li class="mv-empty">这一场没有明显' + (dir > 0 ? '进步' : '退步') + '的学生</li>';
+  /* ---- 补弱 / 提升：按最后一场各科及格率分开看 ----
+     不设死阈值：及格率最低的一两科就是「该补的」，85% 以上的算「已经稳住」。 */
+  (function fillAdvice() {
+    var st = ((A.exam_stats || {})[last] || {}).科目 || {};
+    var all = (meta.科目 || []).map(function (s) {
+      var r = st[s];
+      if (!r) return null;
+      return { s: s, p: typeof r.及格率 === 'number' ? r.及格率 : 0, y: r.优秀率 || 0 };
+    }).filter(Boolean);
+    all.sort(function (a, b) { return a.p - b.p; });
+
+    var weak = all.filter(function (x) { return x.p < 85; }).slice(0, 2);
+    var up = all.filter(function (x) { return x.p >= 85; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 3);
+
+    var boxW = document.getElementById('advWeak');
+    var boxU = document.getElementById('advUp');
+    if (boxW) {
+      boxW.innerHTML = weak.length
+        ? weak.map(function (x) {
+            return '<span class="adv-subj">' + x.s + ' · 及格率 ' + x.p + '%</span>';
+          }).join('')
+        : '<span class="adv-none">这几科及格率都在 85% 以上，没有明显拖后腿的。</span>';
+    }
+    if (boxU) {
+      boxU.innerHTML = up.length
+        ? up.map(function (x) {
+            return '<span class="adv-subj good">' + x.s + ' · 及格率 ' + x.p + '%</span>';
+          }).join('')
+        : '<span class="adv-none">还没有特别稳的科，先补基础。</span>';
+    }
+  })();
+
+  /* ---- 进步 / 退步名单 ---- */
+  function paintMove(boxId, list, sign) {
+    var box = document.getElementById(boxId);
+    if (!box) return;
+    if (!list || !list.length) {
+      box.innerHTML = '<li class="mv-empty">这一场没有' + (sign > 0 ? '进步' : '退步') + '的人。</li>';
       return;
     }
-    el.innerHTML = list.map(function (r) {
-      var d = r.变化 || 0;
-      var cls = dir > 0 ? 'up' : 'down';
-      var arrow = dir > 0 ? '↑' : '↓';
-      var note = r.提分科目 ? '<span class="mv-subj">' + r.提分科目 + '</span>' : '';
-      return '<li class="mv-row">' +
-        '<span class="mv-name">' + r.姓名 + '</span>' +
-        note +
-        '<span class="mv-num ' + cls + '">' + arrow + Math.abs(d) + ' 名</span>' +
-        '</li>';
+    box.innerHTML = list.slice(0, 6).map(function (x) {
+      var n = Math.abs(x.变化 || 0);
+      var subj = x.提分科目 ? '<span class="mv-subj">' + x.提分科目 + '</span>' : '';
+      var cls = sign > 0 ? 'up' : 'down';
+      var arrow = sign > 0 ? '↑' : '↓';
+      return '<li class="mv-row"><div class="mv-line1">' +
+        '<span class="mv-name">' + x.姓名 + '</span>' + subj +
+        '<span class="mv-num ' + cls + '">' + arrow + n + ' 名</span>' +
+        '</div></li>';
     }).join('');
   }
-  fillList(document.getElementById('upList'), A.improved, 1);
-  fillList(document.getElementById('downList'), A.declined, -1);
+  paintMove('upList', A.improved, 1);
+  paintMove('downList', A.declined, -1);
 
-  // 偏科生
-  var weak = (A.weak || []).slice(0, 8);
-  var wt = document.getElementById('weakTable');
-  if (wt) {
-    if (!weak.length) {
-      wt.innerHTML = '<tbody><tr><td class="mini-empty">没有明显的偏科生</td></tr></tbody>';
-    } else {
-      wt.innerHTML =
-        '<thead><tr><th>姓名</th><th>强项科目</th><th>总分名次</th><th>该科名次</th><th>差多少</th></tr></thead>' +
-        '<tbody>' + weak.map(function (w) {
-          return '<tr><td>' + w.姓名 + '</td><td class="c-subj">' + w.强项 + '</td>' +
-            '<td class="num">' + w.总名次 + '</td>' +
-            '<td class="num up">' + w.单科名次 + '</td>' +
-            '<td class="num up">+' + w.差距 + '</td></tr>';
-        }).join('') + '</tbody>';
-    }
-  }
-
-  window.addEventListener('resize', function () {
-    ['cSubj', 'cDist', 'cPass'].forEach(function (id) {
-      var d = document.getElementById(id);
-      if (!d) return;
-      var i = echarts.getInstanceByDom(d);
-      if (i) i.resize();
+  /* ---- 偏科生：强项 + 弱项一起 ---- */
+  (function paintWeak() {
+    var tbody = document.querySelector('#weakTable tbody');
+    if (!tbody) return;
+    var rows = [];
+    (A.weak || []).forEach(function (x) {
+      rows.push({ 姓名: x.姓名, 科目: x.强项, 类型: '强项', 总名次: x.总名次, 单科名次: x.单科名次, 差距: x.差距, good: true });
     });
-  });
+    (A.weak_bad || []).forEach(function (x) {
+      rows.push({ 姓名: x.姓名, 科目: x.弱项, 类型: '弱项', 总名次: x.总名次, 单科名次: x.单科名次, 差距: x.差距, good: false });
+    });
+    if (!rows.length) {
+      tbody.innerHTML = '<tr><td class="mini-empty" colspan="6">没有名次差到 10 名的科目，全班各科比较均衡。</td></tr>';
+      return;
+    }
+    // 强项在前、弱项在后，各自按差距从大到小
+    rows.sort(function (a, b) {
+      if (a.good !== b.good) return a.good ? -1 : 1;
+      return b.差距 - a.差距;
+    });
+    tbody.innerHTML = rows.map(function (x) {
+      var tag = x.good ? '<span class="weak-tag good">强项</span>' : '<span class="weak-tag bad">弱项</span>';
+      var num = x.good ? '+' + x.差距 : '−' + x.差距;
+      return '<tr>' +
+        '<td>' + x.姓名 + '</td>' +
+        '<td class="c-subj">' + x.科目 + '</td>' +
+        '<td>' + tag + '</td>' +
+        '<td class="num">' + x.总名次 + '</td>' +
+        '<td class="num">' + x.单科名次 + '</td>' +
+        '<td class="num ' + (x.good ? 'up' : 'down') + '">' + num + ' 名</td>' +
+        '</tr>';
+    }).join('');
+  })();
 })();

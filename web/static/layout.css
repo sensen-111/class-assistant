@@ -639,3 +639,34 @@ p.hint:empty { display: none; }
   .al-grid, .al-grid2 { grid-template-columns: 1fr; }
   .al-grid > .card, .al-grid2 > .card { margin-bottom: 14px; }
 }
+
+/* 成绩分析页：补弱 / 提升 */
+.advice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 6px; }
+.advice-h { font-size: 13px; color: #1f3864; margin: 0 0 8px; font-weight: 600; }
+.advice-text { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 8px; }
+.adv-subj {
+  display: inline-block; font-size: 12.5px; color: #d9534f;
+  background: #fdf0ef; border: 1px solid #f7d7d5;
+  padding: 4px 10px; border-radius: 8px;
+}
+.adv-subj.good { color: #1f9d55; background: #eefaf3; border-color: #cdeadd; }
+.adv-none { font-size: 12.5px; color: #9aa7b8; }
+.weak-tag {
+  font-size: 11px; padding: 2px 8px; border-radius: 9px;
+  background: #eefaf3; color: #1f9d55;
+}
+.weak-tag.bad { background: #fdf0ef; color: #d9534f; }
+
+@media (max-width: 900px) {
+  .advice-grid { grid-template-columns: 1fr; }
+}
+
+/* 偏科表：固定列宽，别让「总分名次」竖着排 */
+#weakTable { table-layout: fixed; }
+#weakTable th { white-space: nowrap; }
+#weakTable th:nth-child(1), #weakTable td:nth-child(1) { width: 16%; }
+#weakTable th:nth-child(2), #weakTable td:nth-child(2) { width: 20%; }
+#weakTable th:nth-child(3), #weakTable td:nth-child(3) { width: 14%; }
+#weakTable th:nth-child(4), #weakTable td:nth-child(4) { width: 16%; }
+#weakTable th:nth-child(5), #weakTable td:nth-child(5) { width: 16%; }
+#weakTable th:nth-child(6), #weakTable td:nth-child(6) { width: 18%; }

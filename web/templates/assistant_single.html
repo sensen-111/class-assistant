@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-
 {% block title %}{{ meta.title }} · 班级小助手{% endblock %}
 
 {% block main %}
@@ -10,48 +9,64 @@
 
 {% if not has_analysis %}
 <div class="card empty-state">
-  <div class="es-title">还没有分析过成绩</div>
-  <div class="es-text">先去导入成绩、然后在「已有数据」里生成一次，这里就有东西看了。</div>
-  <p style="margin-top:14px"><a class="btn-main" href="/import">去导入数据</a></p>
+  <div class="big">📄</div>
+  <h2>还没有分析过成绩</h2>
+  <p>先去「已有数据」勾几场，点「开始生成」，这里就有东西看了。</p>
+  <a class="btn-main" href="/data">去已有数据</a>
 </div>
 {% else %}
-
 <div class="card">
-  <h2>各科水平 <span class="h2-note" id="whichExam"></span></h2>
-  <p class="hint">柱子是平均分，线是及格率。哪一科拖后腿一眼能看出来。</p>
-  <div class="chart-box"><div id="cSubj" class="chart"></div></div>
+  <h2>各科趋势<span class="h2-note">各科平均分，逐场连起来</span></h2>
+  <p class="hint">{{ hints['各科趋势'] }}</p>
+  <div class="chart-box tall"><div id="cTrend" class="chart"></div></div>
 </div>
 
 <div class="al-grid">
   <div class="card">
     <h2>分数分布</h2>
-    <p class="hint">按总分分段数人。两头尖说明拉得太开，中间鼓说明大多数人挤在中间。</p>
+    <p class="hint">{{ hints['分数分布'] }}</p>
     <div class="chart-box"><div id="cDist" class="chart"></div></div>
   </div>
   <div class="card">
-    <h2>各科及格率</h2>
-    <p class="hint">按各科自己的满分算，不同满分的科目之间也能比。</p>
-    <div class="chart-box"><div id="cPass" class="chart"></div></div>
+    <h2>补弱 / 提升<span class="h2-note">按各科及格率分开看</span></h2>
+    <div class="advice-grid">
+      <div class="advice-block">
+        <h3 class="advice-h">补弱建议</h3>
+        <p class="advice-text" id="advWeak"></p>
+        <p class="hint">{{ hints['补弱建议'] }}</p>
+      </div>
+      <div class="advice-block">
+        <h3 class="advice-h">提升建议</h3>
+        <p class="advice-text" id="advUp"></p>
+        <p class="hint">{{ hints['提升建议'] }}</p>
+      </div>
+    </div>
   </div>
 </div>
 
-<div class="al-grid2">
+<div class="al-grid">
   <div class="card">
     <h2>这一场进步最多</h2>
-    <p class="hint">跟上一场比，名次往前走得最多的几位。</p>
+    <p class="hint">{{ hints['进退步'] }}</p>
     <ul class="mv-list" id="upList"></ul>
   </div>
   <div class="card">
     <h2>这一场退步最多</h2>
-    <p class="hint">不用急着找人谈话，先看看是不是整体都退了。</p>
     <ul class="mv-list" id="downList"></ul>
   </div>
 </div>
 
 <div class="card">
-  <h2>偏科生</h2>
-  <p class="hint">总分名次不高，但某一科比总分名次靠前很多——这科是能拉分的地方。</p>
-  <div class="tbl-wrap"><table class="mini-table" id="weakTable"></table></div>
+  <h2>偏科生<span class="h2-note">强项和弱项都列出来</span></h2>
+  <p class="hint">{{ hints['偏科'] }}</p>
+  <div class="tbl-wrap">
+    <table class="mini-table" id="weakTable">
+      <thead>
+        <tr><th>姓名</th><th>科目</th><th>类型</th><th>总分名次</th><th>单科名次</th><th>差多少</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
 </div>
 
 <script type="application/json" id="asData">{{ data_json | safe }}</script>
@@ -59,6 +74,8 @@
 {% endblock %}
 
 {% block script %}
+{% if has_analysis %}
 <script src="/static/js/echarts.min.js?v={{ ver }}"></script>
 <script src="/static/js/assistant_single.js?v={{ ver }}"></script>
+{% endif %}
 {% endblock %}

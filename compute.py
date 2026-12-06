@@ -196,8 +196,9 @@ for e in exams:
         "满分": full,
     }
 
-# 单科 vs 总分 名次差 -> 偏科
+# 单科 vs 总分 名次差 -> 偏科（正数=单科比总分靠前=强科；负数=靠后=弱科）
 weak = []
+weak_bad = []
 for sid in data[last]:
     for s in subjects:
         sc = {k: (v[s] if v[s] is not None else 0) for k, v in data[last].items()}
@@ -206,7 +207,11 @@ for sid in data[last]:
         if gap >= 10:
             weak.append({"姓名": info[sid], "强项": s, "总名次": ranks[last][sid],
                          "单科名次": sr, "差距": gap})
+        elif gap <= -10:
+            weak_bad.append({"姓名": info[sid], "弱项": s, "总名次": ranks[last][sid],
+                             "单科名次": sr, "差距": -gap})
 weak.sort(key=lambda x: -x["差距"])
+weak_bad.sort(key=lambda x: -x["差距"])
 
 sids = sorted(ranks[last], key=lambda s: ranks[last][s])
 prev = exams[-2] if len(exams) > 1 else None
@@ -342,6 +347,7 @@ result = {
     "declined": [{"姓名": s["姓名"], "变化": s["变化"], "提分科目": s.get("提分科目", "")}
                  for s in declined if (s.get("变化") or 0) < 0],
     "weak": weak[:15],
+    "weak_bad": weak_bad[:15],
     "missing": missing,
     "trend": trend,
     "趋势结论": trend_conclusion,

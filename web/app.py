@@ -513,6 +513,7 @@ def page_assistant(view: str, request: Request):
         "meta": {"title": title, "sub": sub},
         "has_analysis": bool(A),
         "data_json": json.dumps(A, ensure_ascii=False) if A else "",
+        "hints": _phrases().get("页面说明", {}).get(title, {}) or {},
     }
     if view == "vs":
         prof = _load_profile() or {}
