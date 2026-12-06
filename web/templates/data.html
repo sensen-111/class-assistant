@@ -149,8 +149,8 @@
           <td>{{ r.summary }}{% if r.kl %}<span class="q-kl">{{ r.kl }}</span>{% endif %}</td>
           <td class="c-ch"><span class="q-edit-ch{% if not r.chapter %} empty{% endif %}" data-id="{{ r.id }}" title="点一下改章节">{{ r.chapter or '未填' }}</span></td>
           <td class="c-tag">{{ r.subject or '—' }}</td>
-          <td class="c-tag"><span class="lv lv-{{ r.level }}">{{ r.level }}</span></td>
-          <td class="c-tag">{{ r.qtype or '—' }}</td>
+          <td class="c-tag"><span class="lv lv-{{ r.level }} q-edit-enum" data-id="{{ r.id }}" data-field="level" data-val="{{ r.level }}" title="点一下改难度">{{ r.level }}</span></td>
+          <td class="c-tag"><span class="q-edit-enum q-qt" data-id="{{ r.id }}" data-field="qtype" data-val="{{ r.qtype }}" title="点一下改题型">{{ r.qtype or '—' }}</span></td>
           <td class="c-num">{{ '%g' | format(r.score) }}</td>
           <td class="c-act"><button type="button" class="mini q-del" data-id="{{ r.id }}">删除</button></td>
         </tr>

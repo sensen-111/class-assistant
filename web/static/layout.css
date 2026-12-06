@@ -848,3 +848,8 @@ button.mini.danger:hover:not(:disabled) {
 .q-edit-ch:hover { border-bottom-color: #6f8db3; color: #1b3a5c; }
 .q-edit-ch.empty { color: #a9b4c6; }
 .q-ch-in { width: 100%; box-sizing: border-box; font-size: 12px; padding: 2px 4px; border: 1px solid #8aa8c8; border-radius: 4px; }
+
+.q-edit-enum { cursor: pointer; }
+.q-edit-enum:hover { box-shadow: inset 0 -1px 0 rgba(74,108,247,.5); }
+.q-qt { border-bottom: 1px dashed #cfd8e6; color: #4a5a72; }
+.q-enum-in { font: inherit; padding: 1px 4px; border: 1px solid #8fb3e8; border-radius: 4px; background: #fff; }

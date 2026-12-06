@@ -246,3 +246,67 @@ function bindChapterEdit() {
 
 if (document.readyState !== 'loading') bindChapterEdit();
 else document.addEventListener('DOMContentLoaded', bindChapterEdit);
+
+/* ===== 难度 / 题型：点一下就改 ===== */
+const Q_LEVELS = ['基础', '中档', '难', '未分级'];
+const Q_TYPES = ['选择题', '填空题', '计算题', '实验题', '简答/论述', '其他'];
+
+function bindEnumEdit(sel, field, options) {
+  document.querySelectorAll(sel).forEach(function (el) {
+    el.addEventListener('click', function () {
+      if (el.dataset.editing) return;
+      el.dataset.editing = '1';
+      const qid = el.getAttribute('data-id');
+      const cur = el.getAttribute('data-val') || el.textContent.trim();
+      const oldHTML = el.innerHTML;
+      const s = document.createElement('select');
+      s.className = 'q-enum-in';
+      options.forEach(function (o) {
+        const op = document.createElement('option');
+        op.value = o; op.textContent = o;
+        if (o === cur) op.selected = true;
+        s.appendChild(op);
+      });
+      el.innerHTML = '';
+      el.appendChild(s);
+      s.focus();
+      let done = false;
+      function restore() {
+        el.innerHTML = oldHTML;
+        el.removeAttribute('data-editing');
+      }
+      function save() {
+        if (done) return;
+        done = true;
+        const v = s.value;
+        if (v === cur) { restore(); return; }
+        try { sessionStorage.setItem('qscroll', String(window.scrollY)); } catch (e) {}
+        fetch('/api/questions/update', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: qid, field: field, value: v })
+        }).then(function (r) { return r.json(); }).then(function (d) {
+          if (!d.ok) throw new Error(d.error || '保存失败');
+          location.reload();   // 胶囊颜色和顶上的统计行都要跟着变
+        }).catch(function (err) {
+          restore();
+          alert('没存上：' + err.message);
+        });
+      }
+      s.addEventListener('change', save);
+      s.addEventListener('blur', function () { setTimeout(save, 120); });
+      s.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape') { done = true; restore(); }
+      });
+    });
+  });
+}
+
+if (document.getElementById('qlist')) {
+  bindEnumEdit('.q-edit-enum[data-field="level"]', 'level', Q_LEVELS);
+  bindEnumEdit('.q-edit-enum[data-field="qtype"]', 'qtype', Q_TYPES);
+  try {
+    const y = sessionStorage.getItem('qscroll');
+    if (y) { window.scrollTo(0, +y); sessionStorage.removeItem('qscroll'); }
+  } catch (e) {}
+}
