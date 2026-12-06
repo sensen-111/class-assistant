@@ -689,3 +689,27 @@ button.mini.danger:hover:not(:disabled) { background: #fdf3f3; }
 .vs-num span { display: block; margin-top: 4px; font-size: 12.5px; color: #7b879b; }
 .empty-state2 { color: #7b879b; font-size: 13.5px; line-height: 1.9; }
 .empty-state2 a { color: #4a6cf7; }
+
+/* 班级对对碰：对比对象/科目切换 */
+.vs-bar { display: flex; align-items: center; gap: 10px; margin: 4px 0 2px; }
+.vs-label { font-size: 12.5px; color: #8a97ad; }
+.vs-select {
+  font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px;
+  border: 1px solid #d9e2ef; background: #fff; color: #1b3a5c; cursor: pointer;
+  max-width: 260px;
+}
+.vs-select:hover { border-color: #8aa8c8; }
+.vs-select:focus { outline: none; border-color: #4a6cf7; box-shadow: 0 0 0 3px rgba(74,108,247,.12); }
+
+/* 小按钮（切班/删除）底板先统一成浅色，危险操作只染字 */
+button.mini {
+  padding: 5px 12px; font-size: 12.5px; border-radius: 8px;
+  background: #fff; color: #1b3a5c; border: 1px solid #d9e2ef; box-shadow: none;
+}
+button.mini:hover:not(:disabled) {
+  background: #f3f8fd; border-color: #8aa8c8; box-shadow: none;
+}
+button.mini.danger { color: #a37d7d; border-color: #e8dede; background: #fff; }
+button.mini.danger:hover:not(:disabled) {
+  background: #fdf6f6; color: #b4494a; border-color: #e2b9b9; box-shadow: none;
+}

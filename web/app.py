@@ -600,6 +600,7 @@ def page_assistant(view: str, request: Request):
             "n_subjects": len(subjects),
             "me_name": (me or {}).get("name") or "当前班级",
             "has_peer": bool(others),
+            "need": not (me and me.get("subjects")),
         }
     return _render(request, tpl, ctx)
 

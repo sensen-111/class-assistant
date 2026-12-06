@@ -7,7 +7,7 @@
   <p>{{ meta.sub }}</p>
 </div>
 
-{% if vs.has_peer %}
+{% if vs.has_peer and not vs.need %}
 <div class="card">
   <div class="vs-nums">
     <div class="vs-num"><b>{{ vs.people }}</b><span>本班参考人数</span></div>
@@ -18,8 +18,11 @@
 
 <div class="al-grid2">
   <div class="card">
-    <h2>学科雷达<span class="h2-note">{{ vs.me_name }} vs 其他班平均</span></h2>
-    <p class="hint">{{ hints['学科雷达'] }}</p>
+    <h2>学科雷达<span class="h2-note">{{ vs.me_name }}</span></h2>
+    <div class="vs-bar">
+      <span class="vs-label">对比对象</span>
+      <select id="vsPeer" class="vs-select"></select>
+    </div>
     <div class="chart-box"><div id="vsRadar" class="chart"></div></div>
   </div>
   <div class="card">
@@ -29,14 +32,17 @@
   </div>
 </div>
 
-{% if not vs.has_peer %}
 <div class="card">
-  <p class="empty-state2">只有一个班，没得对碰。去<a href="/classes">班级</a>再加一个，各自导入成绩后就能比了。</p>
+  <h2>各科均分对比<span class="h2-note">选一科看各班</span></h2>
+  <div class="vs-bar">
+    <span class="vs-label">科目</span>
+    <select id="vsSubj" class="vs-select"></select>
+  </div>
+  <div class="chart-box"><div id="vsSubjBar" class="chart"></div></div>
 </div>
-{% endif %}
 
 <div class="card">
-  <h2>参与对比的班级</h2>
+  <h2>参与对比的班级<span class="h2-note">本班之外的都会进平均</span></h2>
   <div class="class-list">
     {% for d in digests %}
     <div class="class-row{% if d.id == cur %} on{% endif %}">
@@ -50,7 +56,11 @@
 </div>
 {% else %}
 <div class="card">
-  <p class="empty-state2">先跑一次分析，才有数据可对碰。<a href="/data">去已有数据生成</a></p>
+  {% if vs.need %}
+  <p class="empty-state2">本班还没跑过分析，没有数据可碰。<a href="/data">去已有数据生成</a></p>
+  {% else %}
+  <p class="empty-state2">只有一个班，没得对碰。去<a href="/classes">班级</a>再加一个，各自导入成绩后就能比了。</p>
+  {% endif %}
 </div>
 {% endif %}
 
