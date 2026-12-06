@@ -32,7 +32,7 @@ def aggregate_for_ai(A):
 
 def _app_dir():
     import sys
-    if getattr(sys, "frozen", False):
+    if getattr(sys, "frozen", False) and not os.environ.get("CLASSDASH_INNER_PY"):
         return os.path.dirname(os.path.abspath(sys.executable))
     return os.path.dirname(os.path.abspath(__file__))
 

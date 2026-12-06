@@ -8,7 +8,13 @@ import sys
 import time
 
 def app_dir():
-    """打包成 exe 后 __file__ 在临时目录，必须用 exe 所在目录"""
+    """打包成 exe 后 __file__ 在临时目录，必须用 exe 所在目录。
+
+    例外：网页版把本 exe 当 python 用（exe --inner core_run.py），exe 在根目录、
+    脚本在 app/ 子目录，这时 __file__ 才是对的——用 CLASSDASH_INNER_PY 区分。
+    """
+    if os.environ.get("CLASSDASH_INNER_PY"):
+        return os.path.dirname(os.path.abspath(__file__))
     if getattr(sys, "frozen", False):
         return os.path.dirname(os.path.abspath(sys.executable))
     return os.path.dirname(os.path.abspath(__file__))
@@ -64,12 +70,17 @@ try:
 except Exception:
     pass
 
+if os.environ.get("CLASSDASH_INNER_PY"):
+    # 网页版 exe 把自己当 python 用：exe --inner db.py import xxx.xlsx
+    _PY = [sys.executable, "--inner"]
+else:
+    _PY = [sys.executable]
 STEPS = [
-    ("入库 SQLite", [sys.executable, "db.py", "import", SRC]),
-    ("计算 analysis.json", [sys.executable, "compute.py", SRC, "输出/analysis.json"] + EXTRA),
-    ("Word 老师版", [sys.executable, "render_word.py"]),
-    ("Word 学生版", [sys.executable, "render_word.py", "输出/analysis.json", "输出/班级学习通报-学生版.docx"]),
-    ("长图 家长群版", [sys.executable, "render_poster.py", "输出/analysis.json", "输出/班级简报-家长群.png"]),
+    ("入库 SQLite", _PY + ["db.py", "import", SRC]),
+    ("计算 analysis.json", _PY + ["compute.py", SRC, "输出/analysis.json"] + EXTRA),
+    ("Word 老师版", _PY + ["render_word.py"]),
+    ("Word 学生版", _PY + ["render_word.py", "输出/analysis.json", "输出/班级学习通报-学生版.docx"]),
+    ("长图 家长群版", _PY + ["render_poster.py", "输出/analysis.json", "输出/班级简报-家长群.png"]),
 ]
 
 n = state.runs() + 1

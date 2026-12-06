@@ -1423,6 +1423,48 @@ def _resolve_upload(saved_as):
     return path, None
 
 
+def _run_core_inprocess(run_src, extra_args, env):
+    """打包成 exe 之后跑 core_run：没有第二个 python.exe，只能在本进程里按脚本执行。
+
+    返回 (returncode, stdout, stderr)。会临时改 argv / cwd / 环境变量，跑完还原。
+    """
+    import contextlib
+    import io
+    import runpy
+    import traceback as _tb
+
+    old_argv = list(sys.argv)
+    old_cwd = os.getcwd()
+    old_env = {k: os.environ.get(k) for k in env}
+    buf, err = io.StringIO(), io.StringIO()
+    code = 0
+    try:
+        for k, v in env.items():
+            os.environ[k] = str(v)
+        sys.argv = ["core_run.py", run_src] + list(extra_args)
+        os.chdir(PROJECT_ROOT)
+        with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(err):
+            runpy.run_path(CORE_RUN, run_name="__main__")
+    except SystemExit as e:
+        c = getattr(e, "code", 0)
+        code = c if isinstance(c, int) else (0 if c is None else 1)
+    except Exception:
+        err.write(_tb.format_exc())
+        code = 1
+    finally:
+        sys.argv = old_argv
+        try:
+            os.chdir(old_cwd)
+        except OSError:
+            pass
+        for k, v in old_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return code, buf.getvalue(), err.getvalue()
+
+
 def _run_core(run_src, want_exams):
     """跑一次 core_run 并把产物收进本次运行目录。返回 (payload, status_code)。"""
     extra_args = []
@@ -1455,9 +1497,16 @@ def _run_core(run_src, want_exams):
     if cid:
         env["CLASSDASH_DB"] = classes.db_path(cid)
     t0 = time.time()
+    if getattr(sys, "frozen", False):
+        # 打包成 exe 后 sys.executable 就是本 exe，用 --inner 让它「当 python 跑一次脚本」
+        env["CLASSDASH_INNER_PY"] = "1"
+        _cmd = [sys.executable, "--inner", CORE_RUN, run_src] + extra_args
+    else:
+        _cmd = [sys.executable, CORE_RUN, run_src] + extra_args
+
     try:
         proc = subprocess.run(
-            [sys.executable, CORE_RUN, run_src] + extra_args,
+            _cmd,
             cwd=PROJECT_ROOT,
             capture_output=True,
             text=True,
@@ -1469,11 +1518,12 @@ def _run_core(run_src, want_exams):
     except subprocess.TimeoutExpired:
         return {"ok": False, "errors": [
             "生成超时（超过 %d 秒），数据可能太大了" % RUN_TIMEOUT]}, 504
+    _code, _out, _err = proc.returncode, proc.stdout, proc.stderr
 
     elapsed = round(time.time() - t0, 2)
-    log = ((proc.stdout or "") + (proc.stderr or "")).strip()
+    log = ((_out or "") + (_err or "")).strip()
 
-    if proc.returncode != 0:
+    if _code != 0:
         return {"ok": False, "elapsed": elapsed, "log": log[-1500:],
                 "errors": ["生成失败，下面是程序输出，可以直接截图给小助手"]}, 500
 

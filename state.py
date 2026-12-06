@@ -5,7 +5,7 @@ import sys
 
 
 def _app_dir():
-    if getattr(sys, "frozen", False):
+    if getattr(sys, "frozen", False) and not os.environ.get("CLASSDASH_INNER_PY"):
         return os.path.dirname(os.path.abspath(sys.executable))
     return os.path.dirname(os.path.abspath(__file__))
 

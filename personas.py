@@ -192,8 +192,8 @@ import os as _os
 
 def _load_lang():
     import sys
-    base = _os.path.dirname(_os.path.abspath(sys.executable if getattr(sys, "frozen", False)
-                                             else __file__))
+    _frozen = getattr(sys, "frozen", False) and not _os.environ.get("CLASSDASH_INNER_PY")
+    base = _os.path.dirname(_os.path.abspath(sys.executable if _frozen else __file__))
     for p in (_os.path.join(base, "语言模板.json"),
               _os.path.join(_os.path.dirname(base), "语言模板.json")):
         if _os.path.exists(p):
