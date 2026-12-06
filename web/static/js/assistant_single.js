@@ -20,47 +20,79 @@
     return c;
   }
 
-  /* ---- 各科趋势：每科一条线，看谁在爬谁在掉 ---- */
-  (function drawTrend() {
-    var c = initChart('cTrend');
+  /* ---- 各科水平：柱=平均分，线=及格率（双 y 轴） ---- */
+  (function drawLevel() {
+    var c = initChart('cLevel');
     if (!c) return;
-    var subs = meta.科目 || [];
-    var series = subs.map(function (s, i) {
-      return {
-        name: s,
-        type: 'line',
-        smooth: true,
-        symbol: 'circle',
-        symbolSize: 5,
-        lineStyle: { width: 2, color: PALETTE[i % PALETTE.length] },
-        itemStyle: { color: PALETTE[i % PALETTE.length] },
-        data: trend.map(function (t) {
-          var v = (t.各科 || {})[s];
-          return v == null ? null : Math.round(v * 10) / 10;
-        })
-      };
+    var st = ((A.exam_stats || {})[last] || {}).科目 || {};
+    var names = [], avgs = [], passes = [];
+    (meta.科目 || []).forEach(function (s) {
+      var r = st[s];
+      if (!r) return;
+      names.push(s);
+      avgs.push(Math.round((r.平均分 || 0) * 10) / 10);
+      passes.push(r.及格率 == null ? null : r.及格率);
     });
     c.setOption({
       animation: false,
-      color: PALETTE,
-      grid: { left: 46, right: 120, top: 24, bottom: 30 },
-      legend: { top: 0, right: 0, orient: 'vertical', textStyle: { fontSize: 11, color: '#7c8a9e' } },
-      tooltip: { trigger: 'axis' },
+      grid: { left: 46, right: 52, top: 34, bottom: 30 },
+      legend: { top: 0, right: 0, textStyle: { fontSize: 11, color: '#7c8a9e' } },
+      tooltip: {
+        trigger: 'axis',
+        axisPointer: { type: 'shadow' },
+        formatter: function (ps) {
+          var i = ps[0].dataIndex;
+          var r = st[names[i]] || {};
+          var full = r.满分 || '-';
+          return '<b>' + names[i] + '</b><br/>平均 ' + avgs[i] + ' 分（满分 ' + full +
+            '）<br/>及格率 ' + (passes[i] == null ? '-' : passes[i] + '%');
+        }
+      },
       xAxis: {
         type: 'category',
-        data: exams,
+        data: names,
         axisLine: { lineStyle: { color: '#e6ecf5' } },
-        axisLabel: { color: '#8a97ad', fontSize: 11, interval: 0 }
+        axisLabel: { color: '#8a97ad', fontSize: 11.5, interval: 0 }
       },
-      yAxis: {
-        type: 'value',
-        scale: true,
-        name: '分',
-        nameTextStyle: { color: '#a9b4c6', fontSize: 11 },
-        axisLabel: { color: '#8a97ad', fontSize: 11 },
-        splitLine: { lineStyle: { color: '#f0f4fa' } }
-      },
-      series: series
+      yAxis: [
+        {
+          type: 'value',
+          name: '分',
+          nameTextStyle: { color: '#a9b4c6', fontSize: 11 },
+          axisLabel: { color: '#8a97ad', fontSize: 11 },
+          splitLine: { lineStyle: { color: '#f0f4fa' } }
+        },
+        {
+          type: 'value',
+          name: '及格率',
+          min: 0,
+          max: 100,
+          nameTextStyle: { color: '#a9b4c6', fontSize: 11 },
+          axisLabel: { color: '#8a97ad', fontSize: 11, formatter: '{value}%' },
+          splitLine: { show: false }
+        }
+      ],
+      series: [
+        {
+          name: '平均分',
+          type: 'bar',
+          data: avgs,
+          barWidth: '46%',
+          itemStyle: { color: '#8fb3e8', borderRadius: [3, 3, 0, 0] },
+          label: { show: true, position: 'top', color: '#7c8a9e', fontSize: 11 }
+        },
+        {
+          name: '及格率',
+          type: 'line',
+          yAxisIndex: 1,
+          data: passes,
+          smooth: true,
+          symbol: 'circle',
+          symbolSize: 6,
+          lineStyle: { width: 2, color: '#4a6cf7' },
+          itemStyle: { color: '#4a6cf7' }
+        }
+      ]
     });
   })();
 

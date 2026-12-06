@@ -60,50 +60,45 @@
     window.addEventListener('resize', function () { c1.resize(); });
   }
 
-  /* ---------------- 图 2：各科平均分（最后一场） ---------------- */
+  /* ---------------- 图 2：各科趋势（每科一条线） ---------------- */
   if (hasECharts('chartSubj')) {
-    var last = exams.length ? exams[exams.length - 1] : '';
-    var st = (A['exam_stats'] || {})[last] || {};
-    var subjMap = st['科目'] || {};
-    var names = subjects.filter(function (s) { return subjMap[s]; });
-    var vals = names.map(function (s) { return subjMap[s]['平均分']; });
-    var caps = names.map(function (s) { return fulls[s] || 100; });
+    var PAL = ['#4a6cf7', '#f2994a', '#27ae60', '#9b51e0', '#eb5757', '#2d9cdb', '#f2c94c', '#6fcf97'];
+    var series = subjects.map(function (s, i) {
+      return {
+        name: s,
+        type: 'line',
+        smooth: true,
+        symbol: 'circle',
+        symbolSize: 5,
+        lineStyle: { width: 2, color: PAL[i % PAL.length] },
+        itemStyle: { color: PAL[i % PAL.length] },
+        data: (A['trend'] || []).map(function (t) {
+          var v = (t['各科'] || {})[s];
+          return v == null ? null : Math.round(v * 10) / 10;
+        })
+      };
+    });
 
-    var c2 = echarts.init(document.getElementById('chartSubj'));
+    var c2 = echarts.init(document.getElementById('chartSubj'), null, { renderer: 'svg' });
     c2.setOption({
-      grid: { left: 48, right: 24, top: 24, bottom: 40 },
-      tooltip: {
-        trigger: 'axis',
-        formatter: function (p) {
-          var i = p[0].dataIndex;
-          return p[0].name + '：平均 ' + p[0].value + ' 分 / 满分 ' + caps[i] +
-            '（得分率 ' + Math.round(p[0].value / caps[i] * 100) + '%）';
-        }
-      },
+      animation: false,
+      color: PAL,
+      grid: { left: 48, right: 96, top: 24, bottom: 34 },
+      legend: { top: 0, right: 0, orient: 'vertical', textStyle: { fontSize: 11, color: '#7c8a9e' } },
+      tooltip: { trigger: 'axis' },
       xAxis: {
-        type: 'category', data: names,
+        type: 'category',
+        data: exams,
         axisLine: { lineStyle: { color: '#dfe6f1' } },
-        axisLabel: { color: '#5b6b85', fontSize: 12 }
+        axisLabel: { color: '#5b6b85', fontSize: 12, interval: 0 }
       },
       yAxis: {
         type: 'value',
+        scale: true,
         axisLabel: { color: '#8a97ad', fontSize: 12 },
         splitLine: { lineStyle: { color: '#f0f4fa' } }
       },
-      series: [{
-        type: 'bar', barWidth: '46%',
-        data: vals.map(function (v, i) {
-          // 得分率低于 60% 的科目红一点，提醒该重讲
-          return {
-            value: v,
-            itemStyle: {
-              color: (v / caps[i]) < 0.6 ? '#f0a8a8' : '#8fb3e8',
-              borderRadius: [6, 6, 0, 0]
-            }
-          };
-        }),
-        label: { show: true, position: 'top', color: NAVY, fontSize: 12 }
-      }]
+      series: series
     });
     window.addEventListener('resize', function () { c2.resize(); });
   }
