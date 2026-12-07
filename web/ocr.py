@@ -139,6 +139,9 @@ def read_image(path, key, model=MODEL, timeout=240):
             continue
         out.append({
             "编号": str(q.get("编号") or (i + 1)).strip(),
+            # 照片上的题常常不标分值；留 0 会让组卷满分算成 0，所以给个 10 分垫底，
+            # 老师可以在核对表/题库里改
+            "分值": q.get("分值") or 10,
             "题干": stem,
             "选项": opts,
             "小问": _clean_list(q.get("小问")),
