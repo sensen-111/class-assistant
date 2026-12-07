@@ -774,7 +774,9 @@ async def api_paper_build(request: Request):
         })
     except Exception:  # noqa: BLE001
         pass
-    return {"ok": True, "n": len(picked), "total": total, "name": name, "paper_id": rid,
+    # 满分显示成整数（13 而不是 13.0），有半分才留一位小数
+    total_show = int(total) if float(total).is_integer() else round(total, 1)
+    return {"ok": True, "n": len(picked), "total": total_show, "name": name, "paper_id": rid,
             "url": "/download/%s/%s" % (rid, quote(name))}
 
 
