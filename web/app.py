@@ -21,6 +21,7 @@ import threading
 import time
 import webbrowser
 from datetime import datetime
+from typing import List
 import urllib.error
 import urllib.request
 from urllib.parse import quote
@@ -31,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from ingest import ingest
+import ocr
 from store import (_db, check_same_name, delete_exam, delete_past_cache,
                    export_past, history_exams, list_exams_many,
                    rename_exam_in_file)
@@ -1869,6 +1871,94 @@ async def api_questions_preview(file: UploadFile = File(...)):
             "pitfalls": len(paper["pitfalls"]),
         },
         "questions": rows,
+    })
+
+
+@app.post("/api/questions/ocr")
+async def api_questions_ocr(files: List[UploadFile] = File(...)):
+    """拍照 / 截图 → 视觉模型 → 拆成题目。
+
+    返回结构和 /api/questions/preview 完全一致（saved_as + paper + questions），
+    所以前面的「核对难度 → 入库」流程一行都不用改。
+    """
+    cf = _load_ai_conf()
+    key = (cf.get("key") or "").strip()
+    if not key:
+        return JSONResponse(
+            {"ok": False, "error": "还没配 AI key —— 去「设置」页填一个 DeepSeek 的 key 再回来"},
+            status_code=400)
+    items = [f for f in files if f and f.filename]
+    if not items:
+        return JSONResponse({"ok": False, "error": "没收到图片"}, status_code=400)
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    dst_dir = os.path.join(UPLOAD_DIR, "ocr-" + stamp)
+    os.makedirs(dst_dir, exist_ok=True)
+    all_q, notes, used = [], [], []
+    for f in items:
+        name = os.path.basename(f.filename or "未命名")
+        if not name.lower().endswith(ocr.IMG_EXT):
+            notes.append("%s：不是图片（支持 png / jpg / webp / gif）" % name)
+            continue
+        dst = os.path.join(dst_dir, name)
+        try:
+            with open(dst, "wb") as fh:
+                fh.write(await f.read())
+            qs = ocr.read_image(dst, key, model=(cf.get("model") or ocr.MODEL))
+        except ocr.OcrError as e:
+            notes.append("%s：%s" % (name, e))
+            continue
+        except Exception as e:  # noqa: BLE001
+            notes.append("%s：读图时出错（%s）" % (name, e))
+            continue
+        if not qs:
+            notes.append("%s：这张图里没读出题目（可能太糊，或者不是试卷）" % name)
+            continue
+        for q in qs:
+            q["来源图"] = name
+        all_q += qs
+        used.append(name)
+    if not all_q:
+        msg = "这几张图里没读出题目。"
+        if notes:
+            msg += " " + "；".join(notes[:4])
+        return JSONResponse({"ok": False, "error": msg}, status_code=400)
+    # 把识别结果落成一份标准题纲，后面的入库直接复用它，不用给 OCR 单开一条路
+    spec = {"标题": "识图导入", "副标题": "%d 张图 · %d 道题" % (len(used), len(all_q)),
+            "题目": all_q}
+    spec_name = "识别结果.json"
+    with open(os.path.join(dst_dir, spec_name), "w", encoding="utf-8") as fh:
+        json.dump(spec, fh, ensure_ascii=False, indent=1)
+    try:
+        paper = bank.load_paper_any(os.path.join(dst_dir, spec_name))
+    except SystemExit as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=400)
+    except Exception as e:  # noqa: BLE001
+        return JSONResponse({"ok": False, "error": "整理识别结果时出错：%s" % e},
+                            status_code=500)
+    rows = [{
+        "i": i,
+        "no": str(q.get("no") or i + 1),
+        "qtype": q["qtype"],
+        "score": q["score"],
+        "level": q["level"],
+        "summary": bank.summary(q, 52),
+        "options": len(q["options"]),
+        "subs": len(q["subs"]),
+    } for i, q in enumerate(paper["questions"])]
+    return JSONResponse({
+        "ok": True,
+        "saved_as": os.path.join(os.path.basename(dst_dir), spec_name).replace("\\", "/"),
+        "paper": {
+            "title": paper["title"],
+            "subtitle": paper["subtitle"],
+            "subject": paper["subject"],
+            "grade": paper["grade"],
+            "count": len(rows),
+            "pitfalls": len(paper["pitfalls"]),
+        },
+        "questions": rows,
+        "images": used,
+        "notes": notes,
     })
 
 

@@ -25,7 +25,14 @@
     var savedAs = '';
 
     fileEl.addEventListener('change', function () {
-      picked.textContent = fileEl.files.length ? fileEl.files[0].name : '选择题纲文件…';
+      var n = fileEl.files.length;
+      if (!n) {
+        picked.textContent = '选择题纲文件，或拍的照片…';
+      } else if (n === 1) {
+        picked.textContent = fileEl.files[0].name;
+      } else {
+        picked.textContent = n + ' 个文件';
+      }
     });
 
     function renderRows(list) {
@@ -53,18 +60,31 @@
     form.addEventListener('submit', function (e) {
       e.preventDefault();
       if (!fileEl.files.length) {
-        statusEl.textContent = '先选一个 .json 文件。';
+        statusEl.textContent = '先选一个文件（题纲，或者拍的照片）。';
         return;
       }
+      var fs = [].slice.call(fileEl.files);
+      var isImg = function (f) { return /\.(png|jpe?g|webp|gif)$/i.test(f.name); };
+      var imgs = fs.filter(isImg);
+      if (imgs.length && imgs.length !== fs.length) {
+        statusEl.textContent = '一次只传一类：要么题纲文件，要么图片。';
+        return;
+      }
+      var byImg = imgs.length > 0;
       var fd = new FormData();
-      fd.append('file', fileEl.files[0]);
-      statusEl.textContent = '正在读…';
+      if (byImg) {
+        imgs.forEach(function (f) { fd.append('files', f); });
+        statusEl.textContent = '正在让 AI 读图（' + imgs.length + ' 张，可能要等十几秒）…';
+      } else {
+        fd.append('file', fs[0]);
+        statusEl.textContent = '正在读…';
+      }
       saveEl.textContent = '';
-      fetch('/api/questions/preview', { method: 'POST', body: fd })
+      fetch(byImg ? '/api/questions/ocr' : '/api/questions/preview', { method: 'POST', body: fd })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (!d.ok) {
-            statusEl.textContent = '✗ ' + (d.error || '读不了这份题纲');
+            statusEl.textContent = '✗ ' + (d.error || '读不出来');
             box.hidden = true;
             return;
           }
@@ -72,7 +92,12 @@
           titleEl.textContent = ' · ' + d.paper.title + '（' + d.paper.count + ' 道）';
           renderRows(d.questions);
           box.hidden = false;
-          statusEl.textContent = '✓ 读到 ' + d.paper.count + ' 道题，往下核对一下难度。';
+          var extra = '';
+          if (d.notes && d.notes.length) {
+            extra = ' 有 ' + d.notes.length + ' 张没读出来：' + d.notes.slice(0, 3).join('；');
+          }
+          statusEl.textContent = (byImg ? '✓ 认出 ' : '✓ 读到 ') + d.paper.count
+            + ' 道题，往下核对一下难度。' + extra;
           if (!qs('#qSubject').value && d.paper.subject) qs('#qSubject').value = d.paper.subject;
           if (!qs('#qGrade').value && d.paper.grade) qs('#qGrade').value = d.paper.grade;
           box.scrollIntoView({ behavior: 'smooth', block: 'start' });

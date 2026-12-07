@@ -19,10 +19,14 @@
     两种都行：<b>.xlsx</b> 是一行一道题的模板（推荐的批量方式），<b>.json</b> 是老的题纲格式。
     导进来就拆成一道道题，缺的科目 / 年级这里补上。
   </p>
+  <p class="hint">
+    也可以直接传<b>拍的照片 / 截图</b>（png、jpg，一次可以选好几张，一张里多道题也能拆开）——
+    会先识别成文字让你核对，确认了才入库。识别要用 AI，得先在<b>设置</b>里填个 key。
+  </p>
   <form id="qform">
     <label class="file">
-      <input type="file" id="qfile" accept=".json,.xlsx,.xlsm" required>
-      <span id="qpicked">选择题纲文件…</span>
+      <input type="file" id="qfile" accept=".json,.xlsx,.xlsm,.png,.jpg,.jpeg,.webp" multiple required>
+      <span id="qpicked">选择题纲文件，或拍的照片…</span>
     </label>
     <div class="q-meta">
       <label><b>科目</b><input id="qSubject" placeholder="如 化学"></label>
